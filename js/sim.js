@@ -7,6 +7,7 @@
   const T = {
     vault: 10000, deposits: 25000, loanRate: 5, depRate: 2,
     loanMin: 2, loanMax: 12, depMin: 0, depMax: 8,
+    loanStep: 1,        // 대출금리는 한 달에 이만큼까지만(%p) 바꿀 수 있다
     wage: 200,          // 직원 한 명의 월급
     fixed: 230,         // 가게 월세와 주인 생활비
     unit: 250,          // 한 사람이 한 달에 벌 수 있는 돈
@@ -133,6 +134,10 @@
   const avgLoan = s => mean(s.rateWeeks), avgDep = s => mean(s.depWeeks);
   const rateOf = (s, l, avg) => (l.fix === null ? (avg === undefined ? avgLoan(s) : avg) : l.fix) + l.add;
   const shift = s => s.rank >= 2 ? s.baseRate - 3 : 0; // 기준금리가 3%에서 벗어난 만큼 '보통' 금리도 움직인다
+  // 이번 달에 고를 수 있는 대출금리: 달이 시작할 때의 금리에서 위아래로 loanStep까지
+  const loanRange = s => { const from = s.monthRate === undefined ? s.loanRate : s.monthRate; return [Math.max(T.loanMin, from - T.loanStep), Math.min(T.loanMax, from + T.loanStep)]; };
+  function setLoan(s, v) { const [a, b] = loanRange(s); s.loanRate = clamp(v, a, b); return s.loanRate === v; } // 한도에 걸리면 false
+  const strained = s => s.loanRate - shift(s) > 7; // 손님과 씀씀이가 빠르게 줄기 시작하는 금리인가
   const depRef = s => 2 + shift(s);
   const healthy = (x, p) => x.profit > 0 && x.cash >= p * 0.06;
   const monthlyIn = s => allLoans(s).reduce((a, l) => a + l.p * rateOf(s, l, s.loanRate) / 1200, 0);
@@ -187,7 +192,7 @@
     if (seed !== undefined) s.seed = seed;
     const d = DIFF[difficulty], ids = Object.keys(EVENTS), o = outlook(s);
     s.difficulty = difficulty; s.pledges = pledges.slice(); s.slots = (slots || []).slice(0, 3); s.used = []; s.fx = {};
-    s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0; s.book = {};
+    s.monthRate = s.loanRate; s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0; s.book = {};
     s.reviewed = false; s.over = 0; s.log = { rate: [], dep: [], act: [], seen: [] }; // 올해 내린 결정: 6월 점검에서 "금리만 달랐다면"을 다시 돌려볼 때 쓴다
     for (const x of s.shops) if (!x.open) { // 빈 점포에는 새 주인이 들어온다
       Object.assign(x, { open: true, staff: 0, slots: 1, extra: 0, cash: 300, loans: [], shadow: 0, pending: [], missed: false, profit: 0, lastRatio: undefined });
@@ -615,7 +620,7 @@
     if (s.vault <= 0) { s.over = -s.vault; s.vault = 0; s.dead = true; news(s, '금고 돈이 바닥나 은행이 문을 닫았어요.', 'crisis'); record(s); return s; }
     if (++s.week === 4) {
       record(s); s.week = 0;
-      if (s.month === 12) { for (const c of s.cards.slice()) if (c.kind === 'maturity') answer(s, c.id, 'full'); s.cards = []; s.ended = true; } else s.month++;
+      if (s.month === 12) { for (const c of s.cards.slice()) if (c.kind === 'maturity') answer(s, c.id, 'full'); s.cards = []; s.ended = true; } else { s.month++; s.monthRate = s.loanRate; }
     }
     return s;
   }
@@ -676,6 +681,6 @@
 
   const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, answer, offers,
     policyBlock, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
-    breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall };
+    breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall, loanRange, setLoan, strained };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);

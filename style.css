@@ -60,7 +60,26 @@ button.policy[aria-pressed="true"] { border-color: var(--red); background: #fff0
 table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; } td { font-variant-numeric: tabular-nums; }
 
 /* 시작, 준비, 결과 */
-.title { display: grid; gap: 0; } .titlebox { background: var(--paper); padding: 24px 28px; border-radius: 0 0 10px 10px; } .titlebox h1 { font-size: 44px; } .titlebox p { font-size: 18px; max-width: 60ch; } .titlebox ul { margin: 16px 0 0; padding-left: 20px; }
+.title { position: fixed; inset: 0; overflow: hidden auto; background: #6fbfe6; display: flex; flex-direction: column; justify-content: space-between; align-items: center; gap: 16px; }
+.town { position: fixed; inset: 0; } .town svg { height: 100%; }
+.board { position: relative; margin-top: clamp(16px, 8vh, 84px); text-align: center; transform-origin: 50% -80px; animation: sway 7s ease-in-out infinite; }
+.board::before { content: ""; position: absolute; left: 16%; right: 16%; bottom: 60%; height: 100vh; border: solid #4d3018; border-width: 0 6px; }
+.board h1 { position: relative; margin: 0; padding: .2em .55em .26em; font-size: clamp(36px, min(8.4vw, 13vh), 88px); font-weight: 900; line-height: 1.15; white-space: nowrap; color: #fff6df; text-shadow: 0 4px 0 #4d2c12; background: repeating-linear-gradient(0deg, transparent 0 30px, rgb(0 0 0 / .13) 30px 32px), linear-gradient(#a8713f, var(--wood2)); border: 5px solid #4d3018; border-radius: 16px; box-shadow: 0 8px 0 #4d3018, 0 16px 26px rgb(0 0 0 / .28); }
+.board p { position: relative; width: fit-content; margin: 18px auto 0; padding: 5px 18px; font-weight: 700; background: var(--paper); border: 3px solid #4d3018; border-radius: 8px; }
+.menu { position: relative; display: grid; justify-items: center; gap: 12px; padding: 0 12px clamp(16px, 4vh, 40px); } .menu .row { justify-content: center; }
+.menu button { border: 3px solid var(--ink); border-radius: 12px; font-weight: 700; min-height: 46px; padding: 6px 18px; box-shadow: 0 4px 0 var(--ink); } .menu button:active { translate: 0 4px; box-shadow: none; }
+.menu button.big { min-width: min(320px, 86vw); font-size: 24px; background: #ffd45e; color: var(--ink); } .menu button.big:hover:not(:disabled) { background: #ffe08a; } .menu small { display: block; font-size: 14px; font-weight: 600; }
+.help { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+@keyframes sway { 0%, 100% { rotate: -.7deg; } 50% { rotate: .7deg; } }
+.night, .lamp { opacity: 0; }
+.smoke { transform-box: fill-box; transform-origin: center; animation: smoke 4.8s linear infinite; } @keyframes smoke { from { transform: translate(0, 0) scale(.5); opacity: 0; } 20% { opacity: .85; } to { transform: translate(34px, -96px) scale(1.9); opacity: 0; } }
+.walk { animation: walk 60s linear infinite; } .walk.back { animation-direction: reverse; } @keyframes walk { from { transform: translateX(-60px); } to { transform: translateX(1700px); } }
+.stride { transform-box: fill-box; transform-origin: 50% 100%; animation: stride .9s ease-in-out infinite; } @keyframes stride { 0%, 100% { transform: rotate(-3.5deg); } 25%, 75% { transform: translateY(-3px); } 50% { transform: rotate(3.5deg); } }
+/* 여는 장면: .intro를 떼면 곧바로 아침이 된다 */
+.intro .night { animation: fade 1.5s 1.5s ease-in both reverse; } .intro .lamp { animation: lamp 2.9s both; } .intro .sun { animation: rise 1.9s 1.4s ease-out both; } .intro .walkers { animation: fade .9s 2.3s both; }
+.intro .board { animation: hang 1s 1.7s cubic-bezier(.3, 1.45, .5, 1) both; } .intro .menu { animation: fade .6s 2.9s both; pointer-events: none; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } } @keyframes rise { from { transform: translateY(330px); } } @keyframes hang { from { translate: 0 -90vh; } }
+@keyframes lamp { 0% { opacity: 0; } 6% { opacity: .9; } 10% { opacity: .5; } 14%, 55% { opacity: .95; } 100% { opacity: 0; } }
 .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .setup > header, .setup > .memo, .wide { grid-column: 1 / -1; }
 .memo { background: #e3efe0; border-left: 8px solid var(--good); padding: 14px 18px; } .memo.storm { background: #f6dfd8; border-color: var(--bad); } .memo p { margin: 0; } .memo h2 { font-size: 19px; } .memo .why { margin-top: 8px; } .unlock { font-weight: 700; color: var(--note); }
 fieldset { border: 0; background: var(--paper); border-radius: 6px; padding: 14px; margin: 0; display: grid; gap: 10px; align-content: start; min-width: 0; box-shadow: 0 2px 5px rgb(0 0 0 / .14); } legend { font-weight: 800; float: left; width: 100%; } fieldset p { margin: 0; }
@@ -73,6 +92,7 @@ dialog { width: min(720px, 94vw); max-height: 86vh; border: 0; border-radius: 10
 @media (max-width: 1080px) { #desk { grid-template-columns: 250px minmax(0, 1fr); } #desk > .side:last-child { grid-column: 1 / -1; order: -1; grid-template-columns: 250px minmax(0, 1fr); } }
 @media (max-width: 720px) {
   main { padding: 8px 8px 24px; } button { min-height: 44px; } #desk { grid-template-columns: minmax(0, 1fr); padding: 10px; } #desk > .mid { order: -2; } .under, #desk > .side:last-child, .drawer, .setup { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: minmax(0, 1fr); } .empty { padding: 28px 12px; }
-  .stage .sign, .stage .state { position: static; width: auto; border-radius: 0; font-size: 15px; } #reason.talking { grid-template-columns: 48px minmax(0, 1fr); } #reason .mood { grid-column: 1 / -1; text-align: left; } .titlebox { padding: 18px; } .titlebox h1 { font-size: 34px; } .gazette { padding: 14px; } .gazette h2 { font-size: 24px; }
+  .stage .sign, .stage .state { position: static; width: auto; border-radius: 0; font-size: 15px; } #reason.talking { grid-template-columns: 48px minmax(0, 1fr); } #reason .mood { grid-column: 1 / -1; text-align: left; } .menu .row { gap: 6px; } .menu .row button { padding: 6px 7px; font-size: 14px; } .gazette { padding: 14px; } .gazette h2 { font-size: 24px; }
 }
-@media (prefers-reduced-motion: reduce) { .bob, .drift, .stamp { animation: none; } }
+@media (max-height: 480px) { .board p { margin-top: 12px; padding: 2px 14px; font-size: 14px; } .menu { gap: 8px; } .menu button.big { font-size: 20px; padding: 3px 18px; } }
+@media (prefers-reduced-motion: reduce) { .bob, .drift, .stamp, .board, .smoke, .walk, .stride { animation: none; } .smoke { opacity: .5; } .walk { transform: translateX(var(--rest)); } }

@@ -15,7 +15,7 @@
   // 지금 금리를 그대로 두면 연말(10~12월 평균) 빵값이 어디쯤일까
   function forecast(s) {
     if (!S.shopOf(s, 'bakery').open) return null;
-    const out = [];
+    const out = [], crew = S.shopOf(s, 'bakery').staff; let short = 0; // 빵집이 직원을 내보내 빵이 모자라게 되는 복사본 수
     SEEDS.forEach((seed, k) => { for (const choice of ['no', 'full', 'mix']) { // 대출을 모두 거절할 때부터 모두 해줄 때까지
       const c = S.clone(Object.assign({}, s, { news: [], log: null }));
       c.seed = seed; c.events = guess(c, k);
@@ -24,10 +24,11 @@
         for (const q of c.cards.slice()) S.answer(c, q.id, q.kind === 'maturity' ? 'full' : choice === 'mix' ? (c.month % 2 ? 'full' : 'no') : choice);
       }
       out.push(S.judge(c).mean.price / s.base.price - 1);
+      const b = S.shopOf(c, 'bakery'); if (b.open && b.staff < crew && b.ratio > 1) short++;
     } });
     const pad = PAD * Math.sqrt((12 - s.month) / 6), lo = Math.min(...out) - pad, hi = Math.max(...out) + pad, band = S.T.priceBand;
     const won = v => Math.round(3000 * s.base.price * (1 + v) / 50) * 50;
-    return { lo, hi, wonLo: won(lo), wonHi: won(hi), safe: [won(-band), won(band)], risk: hi < -band ? 'low' : lo > band ? 'high' : hi > band && lo < -band ? 'both' : hi > band ? 'maybeHigh' : lo < -band ? 'maybeLow' : null };
+    return { lo, hi, short: short * 2 >= out.length, wonLo: won(lo), wonHi: won(hi), safe: [won(-band), won(band)], risk: hi < -band ? 'low' : lo > band ? 'high' : hi > band && lo < -band ? 'both' : hi > band ? 'maybeHigh' : lo < -band ? 'maybeLow' : null };
   }
   // 같은 결정을 하되 대출금리만 달랐다면. rate를 비우면 실제 금리 그대로 다시 돌린다
   function twin(snap, log, rate) {
