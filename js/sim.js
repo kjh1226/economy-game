@@ -187,6 +187,7 @@
     const d = DIFF[difficulty], ids = Object.keys(EVENTS), o = outlook(s);
     s.difficulty = difficulty; s.pledges = pledges.slice(); s.slots = (slots || []).slice(0, 3); s.used = []; s.fx = {};
     s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0; s.book = {};
+    s.reviewed = false; s.log = { rate: [], dep: [], act: [] }; // 올해 내린 결정: 6월 점검에서 "금리만 달랐다면"을 다시 돌려볼 때 쓴다
     for (const x of s.shops) if (!x.open) { // 빈 점포에는 새 주인이 들어온다
       Object.assign(x, { open: true, staff: 0, slots: 1, extra: 0, cash: 300, loans: [], shadow: 0, pending: [], missed: false, profit: 0, lastRatio: undefined });
       x.why.staff = '새 주인이 가게를 열었어요.'; news(s, `${x.name} 자리에 새 주인이 들어왔어요.`, 'good');
@@ -296,7 +297,7 @@
     const c = s.cards[i], o = offers(s, c).find(k => k.id === choice), who = c.shop ? shopOf(s, c.shop).name + ' 주인' : c.who;
     if (o.off) return { ok: false, why: '규제 중에는 절반까지만 빌려줄 수 있어요.' };
     if (o.amount && s.vault <= o.amount) return { ok: false, why: '금고 돈이 모자라요.' };
-    s.cards.splice(i, 1);
+    s.cards.splice(i, 1); if (s.log) s.log.act.push([s.log.dep.length, 'card', id, choice]);
     if (c.kind === 'maturity') { mature(s, c, choice); return { ok: true }; }
     const log = s.cardLog[c.id] || { times: 0 };
     s.cardLog[c.id] = { times: log.times + 1, at: abs(s), yes: choice !== 'no' };
@@ -378,6 +379,7 @@
   function activate(s, id) {
     const P = POLICIES[id], why = !s.slots.includes(id) ? '올해 고르지 않은 정책이에요.' : policyBlock(s, id);
     if (why) return { ok: false, why };
+    if (s.log) s.log.act.push([s.log.dep.length, 'policy', id]);
     s.used.push(id); if (P.months) s.fx[id] = abs(s) + P.months;
     if (id === 'refi') for (const x of weakShops(s)) {
       for (const l of x.loans) if (rateOf(s, l) > T.refiRate) { l.fix = T.refiRate; l.add = 0; }
@@ -596,6 +598,11 @@
 
   function step(s) { // 한 주
     if (s.ended || s.dead) return s;
+    const log = s.log; if (log) { log.rate.push(s.loanRate); log.dep.push(s.depRate); }
+    s.log = null; week(s); s.log = log; // 저절로 일어난 일은 적지 않는다
+    return s;
+  }
+  function week(s) {
     s.rateWeeks.push(s.loanRate); s.rateWeeks.shift(); s.depWeeks.push(s.depRate); s.depWeeks.shift();
     for (const c of s.cards.slice()) if (--c.wait <= 0) expire(s, c);
     WEEKS[s.week](s);

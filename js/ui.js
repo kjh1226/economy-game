@@ -1,6 +1,6 @@
 // 화면. 계산은 sim.js, 그림은 art.js, 신문은 paper.js가 한다.
 (function () {
-  const S = window.Sim, Art = window.Art, Talk = window.Talk, app = document.getElementById('app'), dexBox = document.getElementById('dex');
+  const S = window.Sim, Art = window.Art, Talk = window.Talk, Plan = window.Plan, app = document.getElementById('app'), dexBox = document.getElementById('dex');
   const WEEK_MS = 7500, FAST = 14; // 한 달 약 30초, 빨리감기 배속
   const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let s, speed = 1, fast = false, clock = 0, snaps = {}, rewinds = 0, ghost = null, reason = null, view = 'title', msg = '', stamping = false, choice = null, openSlot = null;
@@ -143,26 +143,50 @@
     el.dex = h('button', { onclick: openDex });
     el.top.replaceChildren(el.date, h('div', { class: 'bar' }, el.fill), h('div', { class: 'row' }, el.speeds, el.fast), el.cash, el.rank, el.dex);
   }
-  const waiting = () => s.difficulty === 'easy' && s.cards.length > 0;
+  const reviewing = () => s.month === 6 && !s.reviewed; // 6월 점검을 읽는 동안은 시간이 멈춘다
+  const waiting = () => reviewing() || (s.difficulty === 'easy' && s.cards.length > 0);
   function drawTop() {
     el.date.textContent = `${s.year}년 차 ${s.month}월`;
     el.speeds.forEach(b => b.setAttribute('aria-pressed', String(!fast && +b.dataset.v === speed)));
     el.fast.setAttribute('aria-pressed', String(fast)); el.fast.disabled = waiting();
     el.rank.textContent = `${S.RANKS[s.rank].name} ${starText(s.stars)}`; el.dex.textContent = dexCount();
-    const t = msg || (speed === 0 ? '멈춰 있습니다.' : waiting() ? '손님이 기다려서 시간이 멈췄습니다.' : ''); if (el.state.textContent !== t) el.state.textContent = t;
+    const t = msg || (reviewing() ? '상반기 점검이 왔습니다. 책상을 봐주세요.' : speed === 0 ? '멈춰 있습니다.' : waiting() ? '손님이 기다려서 시간이 멈췄습니다.' : ''); if (el.state.textContent !== t) el.state.textContent = t;
     el.fill.style.width = `${(s.week + clock / WEEK_MS) * 25}%`;
   }
   function buildPolicy() { // 다이얼은 돌리는 중 사라지면 안 되므로 한 번만 만든다
-    const dial = (id, name, key, min, max, hint) => {
+    const dial = (id, name, key, min, max, hint, under) => {
       const out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', Art.dial(s[key], min, max));
       return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
-        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); } }), h('p', { class: 'dim' }, hint));
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); drawForecast(); } }), under, h('p', { class: 'dim' }, hint));
     };
     el.depShown = s.depUnlocked; el.policy.className = 'paperbox';
-    el.base = h('p', { class: 'base' });
+    el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
     el.policy.replaceChildren(h('h2', {}, '금리 다이얼'), el.base, h('div', { class: 'knobs' },
-      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.'),
+      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.', el.forecast),
       s.depUnlocked ? dial('dep', '예금금리', 'depRate', S.T.depMin, S.T.depMax, '올리면 예금이 들어오지만, 이자도 더 나갑니다.') : h('p', { class: 'dim' }, '예금금리는 3월이나 금고가 줄어들 때 열립니다.')));
+  }
+  const wons = (a, b) => a === b ? `${a.toLocaleString('ko-KR')}원` : `${a.toLocaleString('ko-KR')}~${b.toLocaleString('ko-KR')}원`;
+  const riskText = f => { const band = `${s.pledges.includes('price') ? '공약' : '안정'} 범위`;
+    return { low: `${band}보다 쌉니다`, high: `${band}를 넘습니다`, both: '아직 어느 쪽으로든 갈 수 있습니다', maybeHigh: `${band}를 넘을 수 있습니다`, maybeLow: `${band} 아래로 내려갈 수 있습니다` }[f.risk] || `${band} 안입니다`; };
+  function drawForecast() { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
+    const f = Plan.forecast(s); if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
+    const x = v => Math.max(0, Math.min(100, (v + 0.25) * 200)), bar = (c, a, b) => { const i = h('i', { class: c }); i.style.left = x(a) + '%'; i.style.width = Math.max(1.5, x(b) - x(a)) + '%'; return i; }; // 눈금은 연초의 -25%에서 +25%
+    const band = S.T.priceBand, now = S.shopOf(s, 'bakery').price / s.base.price - 1, m = s.month;
+    el.forecast.replaceChildren(h('p', {}, `금리를 이대로 두면 연말 빵값 `, h('b', {}, wons(f.wonLo, f.wonHi))),
+      h('div', { class: 'track', 'aria-hidden': 'true' }, bar('safe', -band, band), bar('range' + (f.risk ? ' risky' : ''), f.lo, f.hi), bar('now', now - 0.003, now + 0.003)),
+      h('p', { class: f.risk ? 'bad' : 'good' }, riskText(f)), h('p', { class: 'dim' }, `초록 칸은 ${wons(f.safe[0], f.safe[1])}, 검은 선은 지금 빵값입니다. ` + (m <= 9 ? `지금 금리를 바꾸면 줄은 ${m + 2}월, 빵값은 ${m + 3}월부터 움직입니다.` : '지금 금리를 바꿔도 올해 빵값은 거의 움직이지 않습니다.')));
+  }
+  function drawReview() {
+    const r = Plan.review(s, snaps[1]), f = Plan.forecast(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
+    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (f ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : '') };
+    el.cards.replaceChildren(h('section', { class: 'doc review', 'aria-label': '상반기 점검' }, h('h3', {}, '상반기 점검'),
+      h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
+      r.say && h('p', { class: 'lesson' }, r.say),
+      r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
+      r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.'),
+      h('ul', { class: 'pledges' }, s.pledges.map(p => { const ok = S.meets(s, p, m); return h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), S.PLEDGES[p].name, h('div', { class: 'dim' }, now[p])); })),
+      s.pledges.includes('price') && h('p', {}, '물가 공약은 10~12월 평균으로 따집니다. 금리로 빵값을 옮기려면 7월까지는 움직여야 합니다.'),
+      h('button', { class: 'main', id: 'review-ok', onclick: () => { s.reviewed = true; msg = ''; draw(); save(); } }, '하반기 시작')));
   }
   function drawMoney() {
     el.cash.textContent = `금고 ${S.money(s.vault)}`; el.cash.className = 'purse' + (s.vault < 3000 ? ' bad' : '');
@@ -203,7 +227,7 @@
         : [h('span', { class: 'dim' }, '주민을 누르면 마을 이야기를 들려줍니다. 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')]));
   }
   function drawCards() {
-    el.cards.className = 'cards';
+    el.cards.className = 'cards'; if (reviewing()) { if (!document.getElementById('review-ok')) drawReview(); return; }
     if (!s.cards.length) { el.cards.replaceChildren(h('div', { class: 'empty' }, h('p', {}, '책상이 비어 있습니다.'), h('p', {}, '거리를 살피거나 "다음 사건까지"를 눌러 시간을 넘기세요.'))); return; }
     el.cards.replaceChildren(...s.cards.map(c => {
       const who = c.shop ? S.shopOf(s, c.shop).name + ' 주인' : `주민 ${c.who}`, due = c.kind === 'maturity';
@@ -256,7 +280,7 @@
   }
   function draw() {
     if (el.depShown !== s.depUnlocked) buildPolicy();
-    drawTop(); drawScene(); drawMoney(); drawPledges(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind();
+    drawTop(); drawScene(); drawMoney(); drawForecast(); drawPledges(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind();
   }
 
   // ---- 한 해의 결과 ----------------------------------------------------------
@@ -299,6 +323,7 @@
       if (s.dead || s.ended) { finish(); return; }
       if (s.month !== month) snaps[s.month] = S.clone(s);
       if (fast) brake(before, cards);
+      if (reviewing()) fast = false;
       draw(); save();
     } else drawTop();
   }, 100);
