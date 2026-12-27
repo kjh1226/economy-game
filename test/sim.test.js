@@ -5,7 +5,7 @@ const ALL = ['jobs', 'price', 'bank'];
 function run(seed, diff, decide, years = 1) {
   const s = S.newTown(seed);
   for (let y = 0; y < years; y++) {
-    S.startYear(s, diff, ALL);
+    S.startYear(s, diff, ALL, S.policyList(s).slice(-3));
     while (!s.ended && !s.dead) { S.step(s); decide && decide(s); check(s); }
     if (s.dead) break;
     if (y < years - 1) S.finishYear(s);
@@ -14,6 +14,7 @@ function run(seed, diff, decide, years = 1) {
 }
 function check(s) {
   for (const x of s.shops) {
+    assert.ok(x.loans.every(l => l.p > 0 && Number.isFinite(l.p)) && x.shadow >= 0);
     assert.equal(s.residents.filter(r => r.job === x.id).length, x.staff, '직원 수와 주민의 일터가 일치');
     assert.ok(Number.isFinite(x.price) && Number.isFinite(x.cash));
   }
@@ -28,7 +29,7 @@ test('대출은 재산을 바꾸지 않고 금고만 줄인다', () => {
   while (!s.cards.length) S.step(s);
   const c = s.cards[0], v = s.vault, e = S.equity(s);
   S.answer(s, c.id, true);
-  assert.ok(Math.abs(S.equity(s) - e) < 1e-6); assert.ok(Math.abs(v - s.vault - c.amount) < 1e-6);
+  assert.ok(Math.abs(S.equity(s) - e) < 1e-6); assert.equal(s.lent, 1); assert.ok(Math.abs(v - s.vault - c.amount) < 1e-6);
 });
 test('3년을 해도 상태가 깨지지 않는다', () => { for (let i = 0; i < 200; i++) for (const d of ['easy', 'normal', 'hard']) { run(i, d, mixed, 3); run(i, d, null, 3); } });
 test('되감으면 같은 이벤트와 손님이 온다', () => {
@@ -41,7 +42,7 @@ test('이벤트는 3~10월에, 같은 해에 겹치지 않는 종류로', () => 
   assert.equal(new Set(s.events.map(e => e.id)).size, 3); s.events.forEach(e => assert.ok(e.start >= 3 && e.start <= 10)); } });
 test('옆 마을 은행 이벤트가 오면 예금금리가 이미 열려 있다', () => { for (let i = 0; i < 300; i++) run(i, 'hard', s => { if (S.active(s, 'rival')) assert.ok(s.depUnlocked); }); });
 test('별: 상은 2개 지키면 1개, 중은 1개만 지키면 0개', () => {
-  const mk = (d, p, h) => { const s = S.newTown(1); S.startYear(s, d, p); s.history = Array(3).fill({ jobs: 9, price: 1, equity: 6000, breadOpen: true, ...h }); return S.judge(s); };
+  const mk = (d, p, h) => { const s = S.newTown(1); S.startYear(s, d, p); s.lent = 3; s.history = Array(3).fill({ jobs: 9, price: 1, equity: 6000, breadOpen: true, ...h }); return S.judge(s); };
   assert.equal(mk('hard', ALL, {}).stars, 3); assert.equal(mk('hard', ALL, { jobs: 5 }).stars, 1); assert.equal(mk('hard', ALL, { jobs: 5, price: 1.2 }).stars, 0);
   assert.equal(mk('normal', ['jobs', 'price'], {}).stars, 2); assert.equal(mk('normal', ['jobs', 'price'], { jobs: 5 }).stars, 0); assert.equal(mk('easy', ['jobs'], {}).stars, 1);
 });
@@ -54,3 +55,25 @@ test('금리를 올리면 몇 달 뒤 빵집 줄이 짧아진다', () => {
 });
 test('돈 표기', () => { assert.equal(S.money(12000), '1억 2,000만 원'); assert.equal(S.money(20000), '2억 원'); assert.equal(S.money(0), '0만 원'); assert.equal(S.money(-300), '-300만 원'); });
 test('조사', () => { assert.equal(S.josa('태오', '을', '를'), '태오를'); assert.equal(S.josa('민수', '이', '가'), '민수가'); assert.equal(S.josa('하늘', '을', '를'), '하늘을'); });
+
+// ---- v0.2 ----
+const until = (s, f, max = 400) => { while (max-- && !f(s) && !s.ended && !s.dead) S.step(s); return f(s); };
+const fresh = (rank = 1, slots = []) => { const s = S.newTown(5); s.rank = rank; S.startYear(s, 'normal', ['jobs', 'bank'], slots); return s; };
+test('새 대출이 3건보다 적으면 별이 없다', () => { const s = fresh(); s.lent = 2; s.history = Array(3).fill({ jobs: 9, price: 1, equity: 6000 }); assert.equal(S.judge(s).stars, 0); s.lent = 3; assert.equal(S.judge(s).stars, 2); });
+test('고정금리 대출은 금리를 올려도 이자가 그대로', () => { const s = fresh(), b = s.shops[0], v = S.monthlyIn(s); s.loanRate = 9; assert.equal(b.loans[0].fix, 5); assert.ok(Math.abs(S.monthlyIn(s) - v - 10000 * 4 / 1200) < 1e-9); });
+test('한 주만 금리를 올려도 이자는 4주 평균으로 계산한다', () => { const s = fresh(); for (let i = 0; i < 4; i++) S.step(s); s.loanRate = 10; S.step(s); assert.equal(S.avgLoan(s), 6.25); });
+test('첫 달 단서가 실제 손님 수와 맞는다', () => { const s = S.newTown(5); const r = Object.fromEntries(s.shops.map(x => [x.id, x.ratio])); assert.ok(r.bakery > 1.04); assert.ok(r.flower < 0.93); });
+test('손님은 최소 3주를 기다린다', () => { for (let i = 0; i < 100; i++) { const s = S.newTown(i); S.startYear(s, 'normal', ['jobs', 'bank']); const seen = {};
+  for (let w = 0; w < 47; w++) { const had = s.cards.map(c => c.id); S.step(s); s.cards.forEach(c => seen[c.id] = (seen[c.id] || 0) + 1);
+    if (s.dead) break; for (const id of had) if (!s.cards.some(c => c.id === id) && s.shops.every(x => x.open)) { assert.ok(seen[id] >= 3, `${id} ${seen[id]}`); seen[id] = 0; } } } });
+test('첫해 6월과 9월에 만기가 온다', () => { const s = fresh(); assert.ok(until(s, s => s.cards.some(c => c.kind === 'maturity'))); assert.equal(s.month, 6); S.answer(s, s.cards.find(c => c.kind === 'maturity').id, 'full'); assert.ok(until(s, s => s.cards.some(c => c.kind === 'maturity'))); assert.equal(s.month, 9); });
+test('잘되는 가게는 만기에 직원을 내보내지 않고 갚는다', () => { const s = fresh(); until(s, s => s.cards.some(c => c.kind === 'maturity')); const x = S.shopOf(s, 'diner'); x.profit = 50; x.cash = 900; const n = x.staff, v = s.vault; S.answer(s, s.cards.find(c => c.kind === 'maturity').id, 'no'); assert.equal(x.staff, n); assert.equal(x.loans.length, 0); assert.ok(s.vault > v); });
+test('정책은 고른 것만, 한 해에 한 번만', () => { const s = fresh(1, ['bond']); assert.equal(S.activate(s, 'special').ok, false); const e = S.equity(s), v = s.vault; assert.ok(S.activate(s, 'bond').ok); assert.equal(s.vault, v + 4000); assert.equal(S.equity(s), e); assert.equal(S.activate(s, 'bond').ok, false); });
+test('안심전환 뒤에는 변동금리 대출이 없다', () => { const s = fresh(2, ['convert']); S.activate(s, 'convert'); assert.equal(S.varTotal(s), 0); });
+test('대환대출은 사채를 은행 대출로 바꾼다', () => { const s = fresh(2, ['refi']); s.shops[1].shadow = 1500; const e = S.equity(s); assert.ok(S.activate(s, 'refi').ok); assert.equal(s.shops[1].shadow, 0); assert.ok(Math.abs(S.equity(s) - e) < 1e-6); });
+test('1직급에는 사채와 기준금리가 없다', () => { for (let i = 0; i < 60; i++) { const s = run(i, 'hard', s => s.cards.slice().forEach(c => S.answer(s, c.id, 'no')), 2); assert.ok(s.shops.every(x => !x.shadow)); assert.equal(s.baseRate, 3); } });
+test('첫해는 평상시, 전환기 다음 해도 평상시', () => { for (let i = 0; i < 60; i++) { const s = S.newTown(i); let prev = true; for (let y = 0; y < 8; y++) { const t = S.outlook(s).turn; if (prev) assert.equal(t, null); S.startYear(s, 'easy', ['jobs']); while (!s.ended && !s.dead) { S.step(s); mixed(s); } if (s.dead) break; S.finishYear(s); prev = !!t; } } });
+test('별 3개면 승진하고 주민이 늘며, 재산은 그대로', () => { const s = fresh(); s.stars = 3; s.lent = 0; s.history = [{ jobs: 1, price: 1, equity: 0 }]; const e = S.equity(s); S.finishYear(s); assert.equal(s.rank, 2); assert.equal(s.stars, 0); assert.equal(s.residents.length, 12); assert.equal(S.jobsGoal(s), 10); assert.ok(Math.abs(S.equity(s) - e) < 1e-6); });
+test('문 닫은 가게에는 다음 해에 새 주인이 온다', () => { const s = fresh(); Object.assign(s.shops[0], { open: false, staff: 0, loans: [] }); s.residents.forEach(r => { if (r.job === 'bakery') r.job = null; }); s.history = [{ jobs: 1, price: 1, equity: 0 }]; S.finishYear(s); S.startYear(s, 'easy', ['price']); assert.ok(s.shops[0].open); check(s); });
+test('권리금이 꺼지면 투기 대출이 부실해지고, 한도를 줄였으면 거의 돌려받는다', () => { const go = rec => { const s = fresh(3); s.shops[2].loans.push({ p: 4000, due: 99, kind: 'spec', fix: null, add: 0, rec, level: 1.4 }); s.premium = 1.3; s.loanRate = 9; s.rateWeeks = [9, 9, 9, 9]; until(s, s => !s.shops[2].loans.some(l => l.kind === 'spec')); return S.equity(s); }; assert.ok(go(0.95) - go(0.5) > 1500); });
+test('카드마다 답이 세 가지', () => { for (let i = 0; i < 40; i++) run(i, 'hard', s => { s.cards.slice().forEach((c, k) => { const o = S.offers(s, c); assert.equal(o.length, 3); assert.ok(o.every(x => x.text && x.label)); S.answer(s, c.id, ['full', 'alt', 'no'][(k + s.month) % 3]); }); }, 4); });
