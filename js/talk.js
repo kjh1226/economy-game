@@ -1,6 +1,7 @@
 // 주민의 말과, 한 해가 무너진 이유. 마을 상태만 보고 지어낸 말은 하지 않는다.
 (function (root) {
   const S = typeof module !== 'undefined' ? require('./sim.js') : root.Sim;
+  const cart = (s, name) => s.resLoans.find(l => l.who === name && l.kind === 'stall'); // 집수리 대출과 헷갈리지 않게
   const priceGap = s => s.shops[0].price / s.base.price - 1;
   const extraRate = s => S.avgLoan(s) - (s.rank >= 2 ? s.baseRate - 3 : 0); // 기준금리만큼 오른 부분을 뺀 금리
   const monthAt = m => `${(m - 1) % 12 + 1}월`;
@@ -8,9 +9,9 @@
   // ---- 주민과 대화: [말, 힌트] 목록. 자기 처지를 먼저, 마을 이야기를 나중에 한다 ----
   function own(s, r) {
     if (r.job === 'stall') {
-      const l = s.resLoans.find(l => l.who === r.name); if (!l) return [['빚이 없으니 마음이 편해요.', '갚을 대출이 없어 이자 걱정이 없는 수레입니다.']];
+      const l = cart(s, r.name); if (!l) return [['수레 빚이 없으니 마음이 편해요.', '수레 때문에 갚을 대출이 없습니다.']];
       const v = S.stall(s, l), now = `거리 손님은 평소의 ${Math.round(v.crowd * 100)}%(${S.T.stallNeed * 100}%는 있어야 버팀), 이자는 ${S.pct(v.rate)}(${S.T.stallRate}%까지 감당)입니다.`;
-      return [[l.warn ? '다음 달에도 이러면 수레를 접어야 할 것 같아요.' : '붕어빵 하나 드세요. 아직은 버틸 만해요.', now]];
+      return [[l.warn ? '다음 달에도 이러면 장사를 접어야 할 것 같아요.' : '붕어빵 하나 드세요. 아직은 버틸 만해요.', now]];
     }
     if (!r.job) {
       const open = s.shops.some(x => x.open && x.staff < x.slots);
@@ -28,23 +29,23 @@
   }
   function town(s) {
     const out = [], gap = priceGap(s), bread = S.breadPrice(s).toLocaleString('ko-KR'), dry = S.active(s, 'drought'), rate = extraRate(s);
-    const past = s.rateHist[s.rateHist.length - 2], next = s.events.find(e => !e.on && !e.done && s.month === e.start - 1);
-    if (next) out.push({ drought: ['옆 마을 밀밭이 바싹 말랐대요.', '다음 달부터 밀가루가 비싸질 수 있습니다. 빵값에 여유를 만들어 두세요.'], festival: ['곧 축제가 열린대요! 벌써 설레요.', '손님이 몰리면 줄과 값이 함께 오릅니다.'], rival: ['옆 마을 은행이 이자를 더 준다고 전단지를 돌리던데요.', '예금이 빠질 수 있습니다. 금고에 현금을 남겨두거나 특판예금을 준비하세요.'] }[next.id]);
-    if (s.turn && !s.turn.on && !s.turn.done && s.month >= s.turn.start - 2) out.push({ squeeze: ['다들 현금을 집에 두기 시작했어요.', '곧 예금이 크게 빠질 수 있습니다. 금고에 현금을 넉넉히 두세요.'], hike: ['뉴스에서 금리가 많이 오를 거래요.', '변동금리로 빌린 가게가 먼저 힘들어집니다. 안심전환은 오르기 전에 쓸수록 좋습니다.'], correction: ['가게 자리 팔겠다는 사람이 부쩍 늘었어요.', '권리금이 떨어질 조짐입니다. 권리금 투자 대출은 조심하세요.'] }[s.turn.id]);
+    const past = s.rateHist[s.rateHist.length - 2], next = s.events.find(e => !e.on && !e.done && S.heard(s, e));
+    if (next) out.push({ drought: ['옆 마을 밀밭이 바싹 말랐대요.', '다음 달부터 밀가루가 비싸질 수 있습니다. 빵값에 여유를 만들어 두세요.'], festival: ['곧 축제가 열린대요! 벌써 설레요.', '손님이 몰리면 줄과 값이 함께 오릅니다.'], rival: ['옆 마을 은행이 이자를 더 준다는데요?', '예금이 빠질 수 있습니다. 금고에 현금을 남겨두거나 특판예금을 준비하세요.'] }[next.id]);
+    if (s.turn && !s.turn.on && !s.turn.done && s.month >= s.turn.start - 2) out.push({ squeeze: ['다들 현금을 집에 두기 시작했어요.', '곧 예금이 크게 빠질 수 있습니다. 금고에 현금을 넉넉히 두세요.'], hike: ['뉴스에서 금리가 많이 오를 거라네요.', '변동금리로 빌린 가게가 먼저 힘들어집니다. 안심전환은 오르기 전에 쓸수록 좋습니다.'], correction: ['가게 자리 팔겠다는 사람이 부쩍 는 것 같은데...', '권리금이 떨어질 조짐입니다. 권리금 투자 대출은 조심하세요.'] }[s.turn.id]);
     if (Math.abs(S.avgLoan(s) - past) >= 0.5) out.push([S.avgLoan(s) > past ? '이자가 올랐다던데, 거리는 아직 그대로네요?' : '이자가 내렸다던데, 손님은 아직 그대로네요?', `지금 거리의 손님은 두 달 전 금리(${S.pct(past)})의 결과입니다. 이번 금리는 ${monthAt(s.month + 2)}쯤 줄에서, 그 뒤 값에서 보입니다.`]);
-    if (s.vault < 4000) out.push(['은행에 현금이 없다는 소문이 돌던데, 제 예금은 괜찮죠?', '금고가 비면 은행이 문을 닫습니다. 당분간 새 대출을 줄이고, 예금금리나 정책으로 현금을 모으세요.']);
+    if (s.vault < 4000) out.push(['요즘 은행에 현금이 없다는 소문이 돌던데, 제 예금은 괜찮은 거죠?', '금고가 비면 은행이 문을 닫습니다. 당분간 새 대출을 줄이고, 예금금리나 정책으로 현금을 모으세요.']);
     if (gap > 0.05) out.push([`빵 하나에 ${bread}원이라니, 장 보기가 무서워요.`, dry ? '흉작으로 재료비가 오른 탓입니다. 금리를 올려도 밀가루 값은 내려가지 않습니다.' : `빵값이 연초보다 ${(gap * 100).toFixed(0)}% 올랐습니다. 손님이 일손보다 많아서입니다. 금리를 올려도 서너 달 뒤에야 값이 움직입니다.`]);
-    if (gap < -0.05) out.push(['값은 싸졌는데, 다들 지갑을 안 열어요.', '손님이 모자라 값이 내렸습니다. 금리를 내리거나 지역상품권으로 손님을 늘릴 수 있습니다.']);
+    if (gap < -0.05) out.push(['값은 싸졌는데, 다들 통 지갑을 안 열어요.', '손님이 모자라 값이 내렸습니다. 금리를 내리거나 지역상품권으로 손님을 늘릴 수 있습니다.']);
     if (rate >= 6.5) out.push(['이자가 비싸서 돈 빌릴 엄두가 안 나요.', '금리가 높으면 빌리러 오는 손님과 거리 손님이 함께 줄어듭니다.']);
     if (S.active(s, 'rival') || S.active(s, 'squeeze')) out.push(['저도 예금을 찾을까 고민이에요.', '지금은 예금이 빠지는 때입니다. 예금금리를 올리거나 특판예금으로 붙잡을 수 있습니다.']);
-    if (s.rank >= 3 && s.premium > 1.15) out.push(['다들 가게 자리만 사두면 돈 번대요.', `권리금이 원래보다 ${Math.round((s.premium - 1) * 100)}% 올랐습니다. 기대만으로 오른 값은 빠르게 꺼집니다.`]);
+    if (s.rank >= 3 && s.premium > 1.15) out.push(['요즘은 다들 가게 자리만 사두면 돈 번대요.', `권리금이 원래보다 ${Math.round((s.premium - 1) * 100)}% 올랐습니다. 기대만으로 오른 값은 빠르게 꺼집니다.`]);
     if (s.vital < 0.93) out.push(['거리가 좀 낡았죠? 새로 생긴 게 없어요.', '새 투자가 없으면 거리가 낡고 손님이 조금씩 줍니다. 확장 대출이 거리를 되살립니다.']);
     if (s.shops.some(x => !x.open)) out.push(['문 닫은 가게 앞을 지나면 마음이 안 좋아요.', '폐업한 가게가 있으면 거리 전체의 손님이 줄어듭니다.']);
     return out;
   }
   function calm(s) { // 별일이 없을 때도 할 수 있는 이야기
     const jobless = s.residents.filter(r => !r.job).length, busy = s.shops.filter(x => x.open).sort((a, b) => b.ratio - a.ratio)[0], out = [];
-    out.push([`우리 마을에서 일하는 사람이 ${S.employed(s)}명이래요.`, jobless ? `${jobless}명이 일을 찾고 있습니다. 한 명이 취직하면 그 월급이 다른 가게의 손님이 됩니다.` : '모두 일하고 있습니다. 손님이 더 늘면 일손이 모자라 값이 오르기 쉽습니다.']);
+    out.push([`우리 마을은 일하는 사람이 ${S.employed(s)}명이래요.`, jobless ? `${jobless}명이 일을 찾고 있습니다. 한 명이 취직하면 그 월급이 다른 가게의 손님이 됩니다.` : '모두 일하고 있습니다. 손님이 더 늘면 일손이 모자라 값이 오르기 쉽습니다.']);
     if (busy) out.push([`요즘은 ${busy.name} 앞이 제일 붐벼요.`, `손님이 일손의 ${Math.round(busy.ratio * 100)}%입니다. 100%보다 많으면 값이 오르고, 적으면 내립니다.`]);
     out.push([`빵 하나에 ${S.breadPrice(s).toLocaleString('ko-KR')}원이면 괜찮죠?`, `연초보다 ${Math.abs(priceGap(s) * 100).toFixed(0)}% ${priceGap(s) < 0 ? '내린' : '오른'} 값입니다. 물가 공약은 10~12월 평균으로 따집니다.`]);
     out.push(['은행장님은 예금 받은 돈을 다 어디에 두세요?', `예금은 대부분 대출로 나가고, 금고에는 ${S.money(s.vault)}이 있습니다. 한꺼번에 찾으러 오면 금고만큼만 내줄 수 있습니다.`]);
@@ -59,7 +60,7 @@
   }
   function happy(s, r) { // 일이 있고, 일터가 멀쩡하고, 빵값이 크게 안 올랐으면 만족한다
     if (!r.job || priceGap(s) > 0.08) return false;
-    if (r.job === 'stall') { const l = s.resLoans.find(l => l.who === r.name); return !(l && l.warn); }
+    if (r.job === 'stall') { const l = cart(s, r.name); return !(l && l.warn); }
     const x = S.shopOf(s, r.job); return !x.shadow && !(x.profit < 0 && x.cash < 170);
   }
   const mood = s => s.residents.filter(r => happy(s, r)).length;
@@ -68,10 +69,10 @@
   // why: 이유, flows: 금고의 큰 흐름, term: 관련 개념, tips: 해볼 만했던 것
   function ruin(s) {
     const b = s.book || {}, g = k => b[k] || 0, squeeze = s.turn && s.turn.id === 'squeeze', rival = s.events.some(e => e.id === 'rival' && (e.on || e.done));
-    const rows = [['빌려준 돈', -(s.lentSum || 0)], ['주민 예금', g('dep')], ['이자와 운영비', g('net')], ['은행채 상환', -g('bond')]];
-    const start = s.base.vault, rest = start === undefined ? 0 : s.vault - start - rows.reduce((a, [, v]) => a + v, 0);
-    rows.push([rest >= 0 ? '돌려받은 돈 등' : '그 밖의 지출', rest]);
-    const worst = rows.slice(0, 4).sort((a, c) => a[1] - c[1])[0][0];
+    const rows = [['빌려준 돈', -(s.lentSum || 0)], ['주민 예금', g('dep')], ['이자와 운영비', g('net')], ['은행채 상환', -g('bond')], ['정책 지출', -g('policy')]];
+    const start = s.base.vault, rest = start === undefined ? 0 : s.vault - (s.over || 0) - start - g('bondIn') - rows.reduce((a, [, v]) => a + v, 0);
+    rows.push(['은행채로 빌린 돈', g('bondIn')], [rest >= 0 ? '돌려받은 돈 등' : '그 밖의 지출', rest]);
+    const worst = rows.slice(0, 5).sort((a, c) => a[1] - c[1])[0][0];
     const M = S.money, out = {
       '빌려준 돈': { why: `올해 ${M(s.lentSum || 0)}을 빌려줘 금고에 남은 현금이 모자랐습니다. 빌려준 돈은 은행의 재산이지만, 만기가 오기 전에는 꺼내 쓸 수 없습니다.` + (g('dep') < -1000 ? ` 거기에 예금 ${M(-g('dep'))}까지 빠져나갔습니다.` : ''), term: 'liquidity',
         tips: ['금고에 3,000만 원쯤 남겨두고, 큰 대출은 절반만 빌려주거나 거절해 보세요.', '만기가 온 대출을 연장하지 않으면 현금이 돌아옵니다.', '급할 때는 긴급 은행채가 바로 현금을 채워줍니다.'] },
@@ -80,7 +81,9 @@
       '이자와 운영비': { why: `받은 이자보다 나간 돈이 많아 ${M(-g('net'))}을 잃었습니다. 예금이자와 은행 운영비가 대출이자를 넘었습니다.`, term: g('net') < 0 ? 'reverse' : 'margin',
         tips: ['예금금리를 낮추거나 대출금리를 올려 차이를 벌리세요.', '예금만 많고 빌려준 돈이 적으면 이자를 낼수록 손해입니다.'] },
       '은행채 상환': { why: `은행채 ${M(g('bond'))}을 갚는 동안 현금이 말랐습니다. 빌린 돈은 여섯 달 뒤부터 매달 나갑니다.`, term: 'liquidity', tips: ['은행채를 쓰면 갚을 달의 현금을 미리 남겨두세요.'] },
+      '정책 지출': { why: `정책에 ${M(g('policy'))}을 쓰느라 금고가 비었습니다.` + (g('swap') ? ` 그중 ${M(g('swap'))}은 가게의 사채를 대신 갚은 돈입니다.` : ''), term: 'liquidity', tips: ['서민 대환대출은 사채를 쓰는 가게마다 1,500만 원이 나갑니다. 금고에 여유가 있을 때 쓰세요.'] },
     }[worst];
+    if (s.over >= 1) out.why += ` 마지막 달에는 ${M(s.over)}이 모자랐습니다.`;
     return Object.assign(out, { title: '무너진 이유', flows: start === undefined ? [] : [['연초 금고', start]].concat(rows.filter(([, v]) => Math.abs(v) >= 50)) });
   }
   function missed(s, id, m) { // 지키지 못한 공약 하나의 이유. m은 10~12월 평균
@@ -97,8 +100,11 @@
       if (s.shops.some(x => x.open && x.staff < x.slots) || s.shops.filter(x => x.ratio < 0.95).length >= 3) return { why: '손님이 모자라 가게들이 사람을 뽑지 못했습니다.', term: 'multiplier', tips: ['금리를 내리면 두 달쯤 뒤 손님이 늘어납니다.', '일하는 주민이 늘면 그 월급이 다시 다른 가게의 손님이 됩니다.'] };
       return { why: `가게마다 자리가 꽉 차 더 뽑을 수 없었습니다. 올해 새 대출은 ${s.lent}건이었습니다.`, term: 'multiplier', tips: ['확장 대출 하나가 일자리 하나를 만듭니다.', '금리가 높으면 빌리러 오는 가게가 줄어듭니다.'] };
     }
-    if (g('loss') > Math.max(50, -g('net'))) return { why: `빌려준 돈 ${S.money(g('loss'))}을 돌려받지 못했습니다.`, term: 'default', tips: ['단서에 "빠듯함"이나 "밀린 적"이 있으면 담보를 잡거나 거절하세요.', '위험한 가게가 많으면 신용보증을 먼저 켜두세요.'] };
-    return { why: `받은 이자보다 예금이자와 운영비가 ${S.money(Math.abs(g('net')))} 더 많았습니다.`, term: 'margin', tips: ['예금금리와 대출금리의 차이를 벌리세요.', '빌려준 돈이 적으면 이자 수입도 적습니다.'] };
+    const net = g('net'), paid = g('policy') - g('swap'), earned = net > 0 ? ` 이자로 ${S.money(net)}을 벌었지만 메우지 못했습니다.` : '';
+    if (g('loss') > 0 && g('loss') >= Math.max(-net, paid)) return { why: `빌려준 돈 ${S.money(g('loss'))}을 돌려받지 못했습니다.${earned}`, term: 'default', tips: ['단서에 "빠듯함"이나 "밀린 적"이 있으면 담보를 잡거나 거절하세요.', '위험한 가게가 많으면 신용보증을 먼저 켜두세요.'] };
+    if (paid > 0 && paid >= -net) return { why: `정책 비용으로 ${S.money(paid)}을 썼습니다.${earned}`, term: 'margin', tips: ['지역상품권과 신용보증은 한 번에 50만 원이 듭니다. 이자 수입이 적은 해에는 부담이 됩니다.', '예금금리와 대출금리의 차이를 조금 벌리면 정책 비용을 메울 수 있습니다.'] };
+    if (net >= 0) return { why: '한 해 전체로는 이자가 남았지만, 10~12월 평균 재산은 연초보다 적었습니다.', term: 'margin', tips: ['공약은 10~12월 평균으로 따집니다. 가을 전에 이자 수입을 늘려두세요.'] };
+    return { why: `받은 이자보다 예금이자와 운영비가 ${S.money(-net)} 더 많았습니다.`, term: 'margin', tips: ['예금금리와 대출금리의 차이를 벌리세요.', '빌려준 돈이 적으면 이자 수입도 적습니다.'] };
   }
   function autopsy(s, j) {
     if (s.dead) return [ruin(s)];

@@ -4,10 +4,7 @@
   const SEEDS = [101, 2027, 40503, 77]; // 진짜 마을과 다른 우연: 앞으로 올 손님을 엿보지 않는다
   const PAD = 0.015; // 예상 못 한 일의 몫
 
-  function known(s, e) { // 이미 알려진 사건인가
-    const told = S.DIFF[s.difficulty].notice === 'rumor' ? 3 : 1; // 소문은 셋째 주, 예고는 첫 주에 들린다
-    return e.on || e.done || s.month > e.start - 1 || (s.month === e.start - 1 && s.week >= told);
-  }
+  const known = S.heard;
   // 아직 모르는 사건 자리에는 진짜 대신 있을 법한 사건을 넣는다
   function guess(s, k) {
     const plan = S.DIFF[s.difficulty].events, seen = s.events.filter(e => known(s, e)).map(e => e.id), rest = Object.keys(S.EVENTS).filter(id => !seen.includes(id));
@@ -34,13 +31,26 @@
   }
   // 같은 결정을 하되 대출금리만 달랐다면. rate를 비우면 실제 금리 그대로 다시 돌린다
   function twin(snap, log, rate) {
-    const t = S.clone(Object.assign({}, snap, { news: [], log: null }));
+    const t = S.clone(Object.assign({}, snap, { news: [], log: null })); t.skipped = 0;
     for (let i = 0; i <= log.dep.length; i++) {
-      for (const [at, kind, id, choice] of log.act) if (at === i) { if (kind === 'card') S.answer(t, id, choice); else S.activate(t, id); }
+      for (const [at, kind, id, choice, card] of log.act) if (at === i) { if (kind === 'policy') S.activate(t, id); else replay(t, id, choice, card); }
       if (i === log.dep.length || t.dead) break;
       t.loanRate = rate === undefined ? log.rate[i] : rate; t.depRate = log.dep[i]; S.step(t);
+      if (log.seen) t.cards = t.cards.filter(c => c.kind === 'maturity' || log.seen.includes(c.id)); // 진짜 마을에 온 적 없는 손님은 결정할 수 없으니 돌려보낸다
     }
     return t;
+  }
+  // 금리가 다르면 찾아오는 손님도 달라진다. 진짜 마을에서 내린 결정은 그 손님을 데려와서라도 똑같이 해본다
+  function replay(t, id, choice, card) {
+    if (!t.cards.some(c => c.id === id) && card && card.kind !== 'maturity') {
+      if (choice === 'no' && card.kind !== 'rescue') return;
+      const c = Object.assign({}, card, { rate: S.avgLoan(t) }), x = c.shop && S.shopOf(t, c.shop);
+      if (c.what === 'stall' && !t.residents.some(r => r.name === c.who && !r.job)) { const r = t.residents.find(r => !r.job); if (r) c.who = r.name; else c.who = null; }
+      if (x ? !x.open : !c.who) { if (choice !== 'no') t.skipped++; return; }
+      t.cards = t.cards.filter(k => !(k.shop && k.shop === c.shop && k.kind !== 'maturity')); t.cards.push(c);
+    }
+    const had = t.cards.some(c => c.id === id);
+    if (had && !S.answer(t, id, choice).ok) { t.skipped++; S.answer(t, id, 'no'); }
   }
   function review(s, snap) { // 6월 초에 보는 상반기 점검
     const log = s.log, out = { moves: [], rows: null, say: null };
@@ -53,7 +63,7 @@
     out.moves = out.moves.filter(v => v.from !== v.to);
     const moved = out.moves.length > 0, other = moved ? from : from + 1 <= S.T.loanMax ? from + 1 : from - 1, t = twin(snap, log, other);
     const crowd = v => Math.round(S.stall(v, { fix: null, add: 0 }).crowd * 100);
-    out.from = from; out.other = other; out.moved = moved;
+    out.from = from; out.other = other; out.moved = moved; out.skipped = t.skipped;
     if (t.dead) { out.say = `금리가 ${other.toFixed(1)}%였다면 은행이 이미 문을 닫았을 것입니다.`; return out; }
     const a = S.breadPrice(s), b = S.breadPrice(t);
     out.rows = [['빵값', `${a.toLocaleString('ko-KR')}원`, `${b.toLocaleString('ko-KR')}원`], ['거리 손님', `평소의 ${crowd(s)}%`, `평소의 ${crowd(t)}%`],

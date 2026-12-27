@@ -157,7 +157,7 @@
     const dial = (id, name, key, min, max, hint, under) => {
       const out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', Art.dial(s[key], min, max));
       return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
-        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); drawForecast(); } }), under, h('p', { class: 'dim' }, hint));
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); drawForecast(); if (reviewing()) drawReview(); } }), under, h('p', { class: 'dim' }, hint));
     };
     el.depShown = s.depUnlocked; el.policy.className = 'paperbox';
     el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
@@ -183,7 +183,7 @@
       h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
       r.say && h('p', { class: 'lesson' }, r.say),
       r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
-      r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.'),
+      r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
       h('ul', { class: 'pledges' }, s.pledges.map(p => { const ok = S.meets(s, p, m); return h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), S.PLEDGES[p].name, h('div', { class: 'dim' }, now[p])); })),
       s.pledges.includes('price') && h('p', {}, '물가 공약은 10~12월 평균으로 따집니다. 금리로 빵값을 옮기려면 7월까지는 움직여야 합니다.'),
       h('button', { class: 'main', id: 'review-ok', onclick: () => { s.reviewed = true; msg = ''; draw(); save(); } }, '하반기 시작')));
@@ -299,7 +299,7 @@
         a.flows.length ? h('dl', { class: 'nums flows' }, a.flows.map(([n, v], i) => [h('dt', {}, n), h('dd', { class: i && v < 0 ? 'bad' : i ? 'good' : null }, i ? signed(v) : S.money(v))])) : null,
         h('p', { class: 'lesson' }, h('b', {}, S.TERMS[a.term][0] + ' '), S.TERMS[a.term][1]),
         h('p', {}, h('b', {}, '이렇게 해볼 수 있었습니다')), h('ul', {}, a.tips.map(x => h('li', {}, x))))),
-      j.broke && h('div', { class: 'paperbox' }, h('p', {}, '금리는 늦게 나타나므로, 문제가 보이기 두 달 전을 골라두었습니다.'), rewindControl(Math.max(1, j.broke - 2))),
+      (j.broke || !j.worked) && h('div', { class: 'paperbox' }, h('p', {}, j.broke ? '금리는 늦게 나타나므로, 문제가 보이기 두 달 전을 골라두었습니다.' : '여름으로 돌아가 찾아온 손님에게 다시 답해보세요.'), rewindControl(j.broke ? Math.max(1, j.broke - 2) : 6)),
       old ? h('div', { class: 'paperbox' }, h('h2', {}, '두 마을 비교 (마지막 달)'), compare(old, last)) : null,
       h('div', { class: 'row' }, j.cleared ? h('button', { class: 'main big', onclick: () => { forget(); title(); } }, '새 마을에서 한 판 더') : j.stars ? h('button', { class: 'main big', onclick: next }, j.promoted ? '새 자리로' : '다음 해로') : null,
         !j.promoted && h('button', { class: j.stars ? null : 'main big', onclick: retry }, '이 해를 처음부터 다시'), h('button', { onclick: openDex }, dexCount()))));

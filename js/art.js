@@ -88,7 +88,7 @@
       if (x.ratio < 0.8) g += rect(20, -46, 40, 15, '#fffdf4', 'stroke="#235a9c" rx="2"') + text(40, -35, '한산', 11, '#235a9c');
     }
     if (x.shadow) g += why('flag', `${x.name} 사채 사용 중, 이유 보기`, [[8, -150, -8], [150, -46, 9], [64, -30, 5]].map(([a, b, r]) => `<g transform="translate(${a} ${b}) rotate(${r})">${rect(0, 0, 44, 26, '#d22f27')}${text(22, 12, '급전', 11, '#fff', 'font-weight="800"')}${text(22, 22, '당일 대출', 8, '#ffe27a')}</g>`).join(''));
-    if (s.rank >= 3 && s.premium > 1.08 && open) g += `<g transform="translate(26 ${-H - up - 26})">${rect(0, 0, 148, 24, '#ffd45e', 'stroke="#a8662f" stroke-width="2"')}${text(74, 17, `권리금 +${Math.round((s.premium - 1) * 100)}%`, 14, '#8c3526', 'font-weight="800"')}</g>`;
+    if (s.rank >= 3 && s.premium > 1.08 && open) g += `<g transform="translate(26 ${-H - up + 52})">${rect(0, 0, 148, 24, '#ffd45e', 'stroke="#a8662f" stroke-width="2"')}${text(74, 17, `권리금 +${Math.round((s.premium - 1) * 100)}%`, 14, '#8c3526', 'font-weight="800"')}</g>`;
     if (open) { // 가게 앞 줄
       const q = Math.max(0, Math.min(9, Math.round((x.ratio - 0.88) * 20)));
       const line = Array.from({ length: q }, (_, k) => at(128 - k * 17, -46, 0.52, person(`${x.id}${k}${s.month % 3}`), `class="bob" style="animation-delay:${-(k * 0.23).toFixed(2)}s"`)).reverse().join('');

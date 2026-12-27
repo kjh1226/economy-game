@@ -26,7 +26,7 @@ const dep = s => half(Math.max(0, 2 + ref(s) + (S.active(s, 'rival') ? 1.5 : 0) 
 function usePolicy(s) {
   const go = id => s.slots.includes(id) && !S.policyBlock(s, id) && S.activate(s, id);
   if (s.vault < 1500) go('bond');
-  if (s.turn && s.turn.id === 'squeeze' ? s.turn.on : s.vault < 4000) go('special');
+  if (s.turn && s.turn.id === 'squeeze' ? s.turn.on : s.vault < 1500) go('special'); // 넉 달 뒤 빠질 돈이라 급할 때만
   if (s.shops.some(x => x.open && x.cash < 120 && x.profit < 0)) go('guarantee');
   if (s.shops[0].price / s.base.price < 0.96) go('voucher');
   go('refi');

@@ -17,7 +17,7 @@
       '금융회사가 대출을 갑자기 줄이는 현상을 신용경색이라고 합니다. 형편이 어려운 사람부터 비싼 돈으로 밀려납니다.');
     if (closed.length) return P(`${closed.join(', ')} 폐업… 거리가 썰렁해졌다`, S.shopOf(s, s.shops.find(x => !x.open).id).why.staff,
       '가게 하나가 문을 닫으면 직원의 소비가 줄고 옆 가게 매출도 줄어듭니다. 불황이 번지는 방식이 이렇습니다.');
-    if (gap > 0.1 && s.events.some(e => e.id === 'drought' && e.done)) return P(`흉작에 빵값 ${last.bread.toLocaleString('ko-KR')}원, 장바구니 비상`, '재료비가 오르자 손님이 늘지 않아도 값이 뛰었다.',
+    if (gap > 0.1 && s.events.some(e => e.id === 'drought' && (e.on || e.done))) return P(`흉작에 빵값 ${last.bread.toLocaleString('ko-KR')}원, 장바구니 비상`, '재료비가 오르자 손님이 늘지 않아도 값이 뛰었다.',
       '1970년대 석유 파동 때는 기름값이 오르자 거의 모든 물건값이 함께 올랐습니다.');
     if (gap > 0.1) return P(`호황의 그늘, 빵값 ${last.bread.toLocaleString('ko-KR')}원`, `가게 앞 줄이 길어지는 동안 값도 연초보다 ${(gap * 100).toFixed(0)}% 올랐다.`,
       '2021~2022년 여러 나라에서 풀린 돈과 살아난 소비에 공급 차질이 겹쳐 물가가 크게 올랐습니다.');
