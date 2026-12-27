@@ -102,18 +102,19 @@
     return at(x, y, k, `${rect(-5, -46, 10, 46, '#7a5232')}<circle cx="0" cy="-70" r="30" fill="${c[0]}"/><circle cx="-20" cy="-54" r="20" fill="${c[1]}"/><circle cx="20" cy="-56" r="21" fill="${c[1]}"/>`);
   }
   function street(s) {
-    const on = id => S.active(s, id), se = SEASON(s.month), W = 1420, y0 = [0, 104, 56, 10][s.rank]; // 건물이 높아질수록 하늘을 넓게 잡는다
+    const on = id => S.active(s, id), se = SEASON(s.month), W = 1420, X = 1200, // X: 화면이 넓을 때 양옆으로 더 그려두는 폭
+      y0 = [0, 104, 56, 10][s.rank]; // 건물이 높아질수록 하늘을 넓게 잡는다
     const dry = on('drought'), gloom = on('squeeze') || on('hike') || on('correction');
     const sky = dry ? ['#f2b45c', '#fbe3ad'] : gloom ? ['#8697a8', '#cdd6dc'] : { winter: ['#a9c8de', '#eaf2f6'], spring: ['#8fcdea', '#eaf7ee'], summer: ['#58b4e5', '#d5f0f7'], fall: ['#8dbbd9', '#fbeacb'] }[se];
     const ground = se === 'winter' ? '#eef3f5' : dry ? '#d9b77a' : '#a9cf86';
-    let g = `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs>${rect(0, 0, W, 440, 'url(#sky)')}`;
+    let g = `<defs><linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="440"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs>${rect(-X, -900, W + 2 * X, 1340, 'url(#sky)')}`;
     g += gloom ? '' : `<circle cx="1290" cy="${y0 + 52}" r="${dry ? 46 : 30}" fill="${dry ? '#ef6a33' : '#ffe07a'}"/>`;
     const cloud = (x, y, k) => at(x, y0 + y * 0.6, k, `<path d="M0 30 q-22 0 -20 -16 q2 -14 18 -12 q8 -18 28 -12 q18 -10 28 6 q22 -4 22 16 q0 18 -20 18z" fill="${gloom ? '#6f7f8e' : '#fff'}" opacity=".9"/>`);
     if (!dry) g += `<g class="drift">${cloud(180, 40, 1.1)}${cloud(640, 24, 0.9)}${cloud(1010, 52, 1.2)}${gloom ? cloud(400, 60, 1.4) + cloud(850, 70, 1.3) + cloud(1240, 34, 1.4) : ''}</g>`;
-    g += `<path d="M0 300 Q180 190 380 270 T780 250 T1140 262 T1420 230 V360 H0Z" fill="${se === 'winter' ? '#d3e1e8' : dry ? '#c9a566' : '#8fbf83'}"/>`;
-    if (s.rank >= 2) for (let i = 0; i < 12; i++) g += rect(20 + i * 120, 250 - (i * 53 % 70) - (s.rank - 2) * 34, 64, 120, i % 2 ? '#9fb2c0' : '#b1c1cc', 'opacity=".7"'); // 승진하면 뒤쪽에 빌딩이 선다
-    g += rect(0, 340, W, 100, ground) + rect(0, 356, W, 34, '#d9d0c2') + rect(0, 390, W, 50, '#5d6166') + Array.from({ length: 16 }, (_, i) => rect(20 + i * 92, 412, 46, 5, '#e9e4d6')).join('');
-    if (se === 'winter') g += `<g fill="#fff" class="snow">${Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 137) % W}" cy="${(i * 71) % 330}" r="${2 + i % 3}"/>`).join('')}</g>`;
+    g += `<path d="M${-X} 300 H0 Q180 190 380 270 T780 250 T1140 262 T1420 230 H${W + X} V360 H${-X}Z" fill="${se === 'winter' ? '#d3e1e8' : dry ? '#c9a566' : '#8fbf83'}"/>`;
+    if (s.rank >= 2) for (let i = -10; i < 22; i++) g += rect(20 + i * 120, 250 - ((i + 70) * 53 % 70) - (s.rank - 2) * 34, 64, 120, i % 2 ? '#9fb2c0' : '#b1c1cc', 'opacity=".7"'); // 승진하면 뒤쪽에 빌딩이 선다
+    g += rect(-X, 340, W + 2 * X, 100, ground) + rect(-X, 356, W + 2 * X, 34, '#d9d0c2') + rect(-X, 390, W + 2 * X, 50, '#5d6166') + Array.from({ length: 42 }, (_, i) => rect(20 + (i - 13) * 92, 412, 46, 5, '#e9e4d6')).join('');
+    if (se === 'winter') g += `<g fill="#fff" class="snow">${Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 137) % (W + 1600) - 800}" cy="${(i * 71) % 430 - 100}" r="${2 + i % 3}"/>`).join('')}</g>`;
     const fade = s.vital < 0.93 ? ` style="filter:saturate(${Math.max(0.35, (s.vital - 0.6) * 2.4).toFixed(2)})"` : ''; // 투자가 없으면 거리가 바랜다
     g += `<g${fade}>${s.shops.map((x, i) => shop(s, x, i)).join('')}</g>`;
     if (on('festival')) for (let i = 0; i < 5; i++) g += `<path d="M${20 + i * 230} 150 q115 50 230 0" stroke="#8c3526" stroke-width="2" fill="none"/>` + Array.from({ length: 9 }, (_, k) => { const t = (k + 0.5) / 9, px = 20 + i * 230 + 230 * t, py = 150 + 100 * t * (1 - t); return `<path d="M${px - 9} ${py}h18l-9 16z" fill="${['#d9583b', '#ffd45e', '#3b7ea1', '#5a9367'][k % 4]}"/>`; }).join('');
@@ -123,8 +124,8 @@
     g += text(1296, 250, `공원 · 일이 없는 주민 ${idle.length}명`, 16, '#2b2118', 'font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="4"');
     if (!stall.length || idle.length) g += rect(1222, 348, 150, 7, '#8a5a34') + rect(1232, 355, 6, 18, '#5d4027') + rect(1356, 355, 6, 18, '#5d4027');
     g += idle.slice(0, 8).map((r, k) => at(1222 + (k % 5) * 28 + (k > 4 ? 14 : 0), k > 4 ? 326 : 298, 0.56, person(r.name, { mood: 'sad', sit: k < 5 }))).join('');
-    g += stall.slice(0, 3).map((r, k) => at(1190 + k * 76, 392, 1, `${rect(0, -34, 60, 30, '#e0a030', 'stroke="#8a5a34" stroke-width="3"')}<circle cx="12" cy="0" r="7" fill="#3a3430"/><circle cx="48" cy="0" r="7" fill="#3a3430"/>${at(16, -84, 0.5, person(r.name))}<path d="M-4 -78h68l-8 -14H4z" fill="#d9583b"/>${rect(0, -78, 3, 46, '#8a5a34')}${rect(57, -78, 3, 46, '#8a5a34')}${rect(0, -34, 60, 30, '#e0a030', 'stroke="#8a5a34" stroke-width="3"')}${text(30, -14, '붕어빵', 14, '#5d2a14', 'font-weight="800"')}`)).join('');
-    return `<svg viewBox="0 ${y0} ${W} ${430 - y0}" role="group" aria-label="마을 거리">${g}</svg>`;
+    g += stall.slice(0, 3).map((r, k) => { const l = s.resLoans.find(l => l.who === r.name && l.warn); return `<g class="hot" data-shop="stall:${r.name}" data-k="stall" role="button" tabindex="0" aria-label="${r.name}의 수레${l ? ', 힘들어함' : ''}, 이유 보기">${at(1190 + k * 76, 392, 1, `${rect(0, -34, 60, 30, '#e0a030', 'stroke="#8a5a34" stroke-width="3"')}<circle cx="12" cy="0" r="7" fill="#3a3430"/><circle cx="48" cy="0" r="7" fill="#3a3430"/>${at(16, -84, 0.5, person(r.name, { mood: l ? 'sad' : '' }))}<path d="M-4 -78h68l-8 -14H4z" fill="#d9583b"/>${rect(0, -78, 3, 46, '#8a5a34')}${rect(57, -78, 3, 46, '#8a5a34')}${rect(0, -34, 60, 30, '#e0a030', 'stroke="#8a5a34" stroke-width="3"')}${text(30, -14, '붕어빵', 14, '#5d2a14', 'font-weight="800"')}${l ? `<circle cx="58" cy="-84" r="11" fill="#a32a2a"/>${text(58, -78, '!', 17, '#fff', 'font-weight="800"')}` : ''}`)}</g>`; }).join('');
+    return `<svg viewBox="0 ${y0} ${W} ${430 - y0}" preserveAspectRatio="xMidYMax meet" role="group" aria-label="마을 거리">${g}</svg>`;
   }
 
   // ---- 책상 위 물건 ----
@@ -141,6 +142,9 @@
     return `<svg viewBox="4 4 132 74" aria-hidden="true">${g}<path d="M70 70L${pt(v, 50)}" stroke="#c9422e" stroke-width="4" stroke-linecap="round"/><circle cx="70" cy="70" r="7" fill="#6b4423"/></svg>`;
   }
   const ICON = {
+    paper: '<path d="M5 8h25v26H8q-3 0 -3 -3z" fill="#fff8e2" stroke="#4a3a2c"/><path d="M30 14h5v17q0 3 -3 3h-2z" fill="#e5d8b8" stroke="#4a3a2c"/><path d="M9 13h17M9 18h8M9 22h8M9 26h17M9 30h17" stroke="#4a3a2c" stroke-width="2"/><path d="M20 17h6v6h-6z" fill="#d9583b"/>',
+    rewind: '<circle cx="20" cy="21" r="14" fill="#fff8e2" stroke="#6b4423" stroke-width="3"/><path d="M20 13v8l6 4" stroke="#2b2118" stroke-width="3" fill="none"/><path d="M3 12l5 9 8 -6z" fill="#c9422e"/>',
+    book: '<path d="M7 6h22q4 0 4 4v24H11q-4 0 -4 -4z" fill="#3b7ea1" stroke="#1f4c66"/><path d="M11 29h22v5H11q-3 -2 0 -5" fill="#fff8e2" stroke="#1f4c66"/><path d="M14 12h12v7H14z" fill="#ffd45e"/>',
     special: '<path d="M8 26h24v6H8zM10 19h20v6H10zM12 12h16v6H12z" fill="#ffd45e" stroke="#8a5a14"/><path d="M34 22v-14m-5 5l5 -5 5 5" stroke="#3f7a56" stroke-width="3" fill="none"/>',
     refi: '<path d="M6 22q8 -10 14 -4l4 3q8 -8 10 -2 0 4 -10 11h-10z" fill="#f0c09a" stroke="#8a5a34"/><path d="M20 6c-5 -6 -11 2 0 9 11 -7 5 -15 0 -9" fill="#d9583b"/>',
     guarantee: '<path d="M20 4l13 5v10q0 11 -13 17q-13 -6 -13 -17V9z" fill="#3b7ea1" stroke="#1f4c66"/><path d="M13 19l5 6 10 -11" stroke="#fff" stroke-width="3" fill="none"/>',
