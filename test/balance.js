@@ -1,0 +1,99 @@
+// 자동 플레이로 균형과 꼼수를 살펴본다: node test/balance.js [판 수]
+// 숫자를 바꿔 시험: T='{"aging":0.01}' node test/balance.js
+const S = require('../js/sim.js');
+const N = +process.argv[2] || 200;
+Object.assign(S.T, { k1: 2, k2: 15 }); // 자동 플레이가 금리를 움직이는 세기
+if (process.env.T) Object.assign(S.T, JSON.parse(process.env.T));
+const ALL = ['jobs', 'price', 'bank'], seed = i => i * 7919 + 13;
+const ref = s => s.rank >= 2 ? s.baseRate - 3 : 0;
+const half = x => Math.round(x * 2) / 2;
+
+function careful(s, c) { // 단서만 보고 결정한다
+  const t = c.clueText.join(' ');
+  if (c.kind === 'maturity') return s.vault < 3500 ? 'no' : 'full';
+  if (s.vault - c.amount < 2200) return c.alt === 'half' && s.vault - c.amount / 2 > 2200 ? 'alt' : 'no';
+  if (c.kind === 'spec') return 'no';
+  if (c.kind === 'rescue') return /밀린 적이 있음/.test(t) ? 'no' : 'alt';
+  if (c.kind === 'resident') return 'full';
+  if (/한산|사채/.test(t)) return 'no';
+  return c.alt === 'fixed' && s.turn && s.turn.id === 'hike' ? 'alt' : 'full';
+}
+function steer(s) { // 줄이 길어지면 값이 오르기 전에 미리 금리를 움직인다
+  const x = s.shops[0], gap = x.price / s.base.price - 1;
+  return half(Math.max(3, Math.min(9, 5 + ref(s) + (x.ratio - 1.08) * S.T.k1 + (gap - 0.03) * S.T.k2)));
+}
+const dep = s => half(Math.max(0, 2 + ref(s) + (S.active(s, 'rival') ? 1.5 : 0) + (S.active(s, 'squeeze') && !S.fx(s, 'special') ? 1 : 0) + (s.vault < 5000 ? 1 : 0)));
+function usePolicy(s) {
+  const go = id => s.slots.includes(id) && !S.policyBlock(s, id) && S.activate(s, id);
+  if (s.vault < 1500) go('bond');
+  if (s.turn && s.turn.id === 'squeeze' ? s.turn.on : s.vault < 1500) go('special'); // 넉 달 뒤 빠질 돈이라 급할 때만
+  if (s.shops.some(x => x.open && x.cash < 120 && x.profit < 0)) go('guarantee');
+  if (s.shops[0].price / s.base.price < 0.96) go('voucher');
+  go('refi');
+  if (s.turn && s.turn.id === 'hike' && s.month >= 3) go('convert');
+  if (s.premium > 1.12) go('ltv');
+}
+const pick = s => ['special', 'refi', s.turn0 === 'hike' ? 'convert' : s.rank === 3 ? 'ltv' : 'voucher'];
+const bots = {
+  '아무것도 안 함': {},
+  '모두 거절': { card: () => 'no' },
+  '모두 승낙': { card: () => 'full' },
+  '모두 승낙+저금리': { card: () => 'full', rate: () => 3 },
+  '단서만 봄': { card: careful },
+  '금리도 조절': { card: careful, rate: steer, dep },
+  '정책까지 활용': { card: careful, rate: steer, dep, pick, policy: usePolicy },
+};
+function year(s, bot, diff, pledges) {
+  s.turn0 = S.outlook(s).turn; S.startYear(s, diff, pledges || ALL, bot.pick ? bot.pick(s) : []);
+  while (!s.ended && !s.dead) {
+    if (bot.rate) s.loanRate = bot.rate(s);
+    if (bot.dep && s.depUnlocked) s.depRate = bot.dep(s);
+    S.step(s);
+    if (bot.policy) bot.policy(s);
+    if (bot.card) for (const c of s.cards.slice()) if (!S.answer(s, c.id, bot.card(s, c)).ok) S.answer(s, c.id, 'no');
+  }
+  return S.judge(s);
+}
+const p = (v, n) => String(Math.round(v / (n || N) * 100)).padStart(3);
+module.exports = { S, bots, year, seed, ALL };
+if (require.main !== module) return;
+
+for (const diff of ['easy', 'normal', 'hard']) {
+  console.log(`\n[1년 차, ${S.DIFF[diff].name}] 공약별 성공률(%) | 파산 | 평균 일자리, 빵값, 재산 변화, 최저 금고, 새 대출, 폐업`);
+  for (const [name, bot] of Object.entries(bots)) {
+    const ok = { jobs: 0, price: 0, bank: 0 }, a = [0, 0, 0, 0, 0, 0]; let all = 0, dead = 0;
+    for (let i = 0; i < N; i++) {
+      const s = S.newTown(seed(i)), j = year(s, bot, diff);
+      j.result.forEach(r => { if (r.ok) ok[r.id]++; }); if (j.kept === 3) all++; if (s.dead) dead++;
+      [j.mean.jobs, j.mean.price * 3000, j.mean.equity - s.base.equity, Math.min(...s.history.map(h => h.vault)), s.lent, s.shops.filter(x => !x.open).length].forEach((v, k) => a[k] += v / N);
+    }
+    console.log(`${name.padEnd(12)}\t일자리${p(ok.jobs)} 물가${p(ok.price)} 은행${p(ok.bank)} 셋다${p(all)} | ${p(dead)} | ${a.map(v => v.toFixed(1)).join(', ')}`);
+  }
+}
+console.log('\n[이어 하기] "상"으로 6년: 직급·전환기별 셋다 / 2개 이상 / 파산(%)');
+for (const name of ['단서만 봄', '금리도 조절', '정책까지 활용']) {
+  const box = {}; let clear = 0, years = 0;
+  for (let i = 0; i < N; i++) {
+    const s = S.newTown(seed(i));
+    for (let y = 0; y < 9; y++) {
+      const snap = S.clone(s), turn = S.outlook(s).turn || '평상시', j = year(s, bots[name], 'hard'), k = `${s.rank}직급 ${turn}`;
+      const b = box[k] = box[k] || [0, 0, 0, 0]; b[0]++; if (j.kept === 3) b[1]++; if (j.kept >= 2) b[2]++; if (s.dead) b[3]++;
+      if (j.cleared) { clear++; years += y + 1; break; }
+      if (!j.stars) { Object.assign(s, snap); s.seed += 101; continue; } // 실패하면 그해를 다시
+      S.finishYear(s);
+    }
+  }
+  console.log(`${name}: 9번 안에 총괄 은행장 완주 ${p(clear)}%, 평균 ${(years / (clear || 1)).toFixed(1)}년`);
+  for (const k of Object.keys(box).sort()) { const b = box[k]; console.log(`   ${k.padEnd(16)} n=${String(b[0]).padStart(4)}  ${p(b[1], b[0])} / ${p(b[2], b[0])} / ${p(b[3], b[0])}`); }
+}
+console.log('\n[꼼수] 대출을 하나도 안 하고 금리만 고정: 1년 차에 별을 받는 비율이 가장 높은 조합');
+let worst = [];
+for (const [diff, pls] of [['easy', [['jobs'], ['price'], ['bank']]], ['normal', [['jobs', 'price'], ['jobs', 'bank'], ['price', 'bank']]], ['hard', [ALL]]]) for (const pl of pls)
+  for (let r = 3; r <= 12; r += 0.5) for (const d of [0, 1, 2, 3]) {
+    let win = 0; const n = 40;
+    for (let i = 0; i < n; i++) if (year(S.newTown(seed(i)), { card: () => 'no', rate: () => r, dep: () => d }, diff, pl).stars) win++;
+    worst.push([win / n * 100, S.DIFF[diff].name, pl.join('+'), `대출 ${r}% 예금 ${d}%`]);
+  }
+for (const d of ['하', '중', '상']) console.log(worst.filter(w => w[1] === d).sort((a, b) => b[0] - a[0]).slice(0, 3).map(w => `${w[1]} ${w[2]} ${w[3]}: ${w[0].toFixed(0)}%`).join(' | '));
+{ let e = [0, 0]; [() => 6.25, s => s.week === 3 ? 10 : 5].forEach((rate, k) => { for (let i = 0; i < N; i++) { const s = S.newTown(seed(i)); year(s, { rate }, 'normal'); e[k] += (S.equity(s) - s.base.equity) / N; } });
+  console.log(`금리 껐다 켜기: 재산 변화 평균이 같은 6.25% 고정 ${e[0].toFixed(0)}, 한 주만 10% ${e[1].toFixed(0)}`); }

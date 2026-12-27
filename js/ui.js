@@ -1,0 +1,333 @@
+// 화면. 계산은 sim.js, 그림은 art.js, 신문은 paper.js가 한다.
+(function () {
+  const S = window.Sim, Art = window.Art, Talk = window.Talk, Plan = window.Plan, app = document.getElementById('app'), dexBox = document.getElementById('dex');
+  const WEEK_MS = 7500, FAST = 14; // 한 달 약 30초, 빨리감기 배속
+  const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let s, speed = 1, fast = false, clock = 0, snaps = {}, rewinds = 0, ghost = null, reason = null, view = 'title', msg = '', stamping = false, choice = null, openSlot = null;
+
+  // h('div', {class:'x', onclick:f}, 자식...) 형태로 요소를 만든다
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k in e && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v);
+    }
+    e.append(...kids.flat(3).filter(k => k !== null && k !== undefined && k !== false));
+    return e;
+  }
+  const svg = (cls, code) => { const e = h('div', { class: cls }); e.innerHTML = code; return e; }; // 우리가 만든 그림만 넣는다
+  const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+  const starText = n => '★'.repeat(n) + '☆'.repeat(S.T.starsToPromote - n);
+  const show = (...kids) => { app.replaceChildren(...kids); scrollTo(0, 0); };
+  const signed = v => (v >= 0 ? '+' : '') + S.money(v);
+  const ruleOf = (id, st) => id === 'jobs' ? `주민 ${st.residents.length}명 중 ${S.jobsGoal(st)}명 이상이 일한다` : S.PLEDGES[id].rule;
+
+  // ---- 용어 도감: 한 번 겪은 말은 다음 판에도 남는다 ----
+  let known = [];
+  try { known = JSON.parse(localStorage.getItem('econ-dex') || '[]').filter(k => S.TERMS[k]); } catch (e) { /* 저장이 막힌 브라우저에서는 이번 판만 기억한다 */ }
+  function learn() {
+    const more = s.terms.filter(k => !known.includes(k)); if (!more.length) return;
+    known.push(...more); try { localStorage.setItem('econ-dex', JSON.stringify(known)); } catch (e) { /* 위와 같음 */ }
+  }
+  const dexCount = () => `용어 도감 ${known.length}/${Object.keys(S.TERMS).length}`;
+  function openDex() {
+    const was = speed; speed = 0;
+    dexBox.replaceChildren(h('div', { class: 'dexhead' }, h('h2', { id: 'dex-title' }, dexCount()), h('button', { onclick: () => dexBox.close() }, '닫기')),
+      h('p', { class: 'dim' }, '게임에서 직접 겪은 말만 열립니다.'),
+      h('dl', { class: 'dex' }, Object.entries(S.TERMS).map(([k, [n, d]]) => known.includes(k) ? h('div', {}, h('dt', {}, n), h('dd', {}, d)) : h('div', { class: 'locked' }, h('dt', {}, '아직 겪지 않음'), h('dd', {}, '？')))));
+    dexBox.onclose = () => { speed = was; if (view === 'play') drawTop(); };
+    dexBox.showModal();
+  }
+
+  // ---- 자동 저장: 이 브라우저에 마을 하나를 기억한다 ----
+  const SAVE = 'econ-save', VERSION = 1; let noSave = false;
+  function save() {
+    try { localStorage.setItem(SAVE, JSON.stringify({ v: VERSION, view, s, snaps, rewinds, ghost, choice })); noSave = false; } catch (e) { noSave = true; }
+  }
+  function saved() {
+    try { const d = JSON.parse(localStorage.getItem(SAVE)); return d && d.v === VERSION && d.s && d.s.shops && ['setup', 'play', 'result'].includes(d.view) ? d : null; } catch (e) { return null; }
+  }
+  function forget() { try { localStorage.removeItem(SAVE); } catch (e) { /* 저장이 막혀 있으면 지울 것도 없다 */ } }
+  function resume(d) {
+    s = d.s; snaps = d.snaps || {}; rewinds = d.rewinds || 0; ghost = d.ghost || null; reason = null;
+    if (d.view === 'setup') setup(d.choice);
+    else if (d.view === 'result') finish();
+    else { play(0); msg = '저장된 곳에서 이어집니다. "보통"을 누르면 시간이 흐릅니다.'; drawTop(); }
+  }
+  addEventListener('pagehide', () => { if (view !== 'title') save(); });
+
+  // ---- 시작 화면 ----------------------------------------------------------
+  function title() {
+    view = 'title';
+    const demo = S.newTown(5), d = saved(); demo.month = 4;
+    let sure = !d; // 저장된 마을이 있으면 한 번 더 묻고 지운다
+    const fresh = h('button', { class: d ? null : 'main big', onclick: () => { if (!sure) { sure = true; fresh.textContent = '저장된 마을을 지우고 시작하기'; return; } s = S.newTown(newSeed()); setup(); } }, d ? '새 마을에서 시작' : '은행 맡기');
+    const where = d && `${d.s.year}년 차 ${d.view === 'setup' ? '준비' : d.view === 'result' ? '결과' : d.s.month + '월'} · ${S.RANKS[d.s.rank].name}`;
+    show(h('div', { class: 'title' }, svg('scene', Art.street(demo)), h('div', { class: 'titlebox' },
+      h('h1', {}, '마을 은행장'), h('p', {}, '작은 마을에 하나뿐인 은행을 맡았습니다. 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하세요. 내 결정이 거리의 모습을 바꿉니다.'),
+      h('div', { class: 'row' }, d && h('button', { class: 'main big', onclick: () => resume(d) }, `이어하기 (${where})`), fresh, h('button', { onclick: openDex }, dexCount())),
+      h('ul', { class: 'dim' }, h('li', {}, '한 해는 약 6분입니다. 진행은 이 브라우저에 자동으로 저장됩니다.'), h('li', {}, '금리의 효과는 몇 달 뒤에 나타납니다. 가게 앞 줄을 보고 미리 움직이세요.'), h('li', {}, '거리의 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')))));
+  }
+
+  // ---- 연초 준비: 전망, 난이도, 공약, 정책 3칸 --------------------------------
+  function setup(keep) {
+    view = 'setup'; keep = keep || null;
+    let diff = keep ? keep.diff : 'easy', picked = keep ? keep.pledges : [], slots = keep ? keep.slots : [];
+    const o = S.outlook(s), list = S.policyList(s), box = h('div', { class: 'setup' });
+    const eventText = { easy: '돌발 사건 1번, 되감기 무제한, 손님이 오면 시간이 멈춤', normal: '돌발 사건 2번, 되감기 3번', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번' };
+    function draw(focusId) {
+      const need = S.DIFF[diff].pledges; if (diff === 'hard') picked = Object.keys(S.PLEDGES);
+      choice = { diff, pledges: picked, slots }; save();
+      const err = S.checkPledgeChoice(s, diff, picked) || (slots.length < 3 ? `정책을 ${3 - slots.length}개 더 골라주세요.` : null);
+      box.replaceChildren(
+        h('header', {}, h('h1', { tabindex: '-1' }, `${s.year}년 차 준비`), h('p', {}, `${S.RANKS[s.rank].name} · 신뢰 별 ${starText(s.stars)} · 별 3개를 모으면 ${s.rank < 3 ? '승진' : '완주'}합니다.`), noSave && h('p', { class: 'bad' }, '이 브라우저에서는 저장이 막혀 있습니다. 탭을 닫으면 진행이 사라집니다.'),
+          s.rankYear === 1 && s.rank > 1 && h('p', { class: 'unlock' }, S.RANKS[s.rank].unlock)),
+        h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : '평상시'}`), h('p', {}, o.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
+        h('fieldset', {}, h('legend', {}, '난이도'), Object.entries(S.DIFF).map(([id, d]) => h('label', { class: 'pick' },
+          h('input', { type: 'radio', name: 'diff', id: 'd-' + id, checked: id === diff, onchange: () => { diff = id; picked = []; draw('d-' + id); } }),
+          h('span', {}, h('b', {}, `${d.name} · 성공하면 별 ${d.stars}개`), h('br'), h('span', { class: 'dim' }, `공약 ${d.pledges}개, ${eventText[id]}`))))),
+        h('fieldset', {}, h('legend', {}, `지킬 공약 ${need}개`), Object.keys(S.PLEDGES).map(id => h('label', { class: 'pick' },
+          h('input', { type: need === 1 ? 'radio' : 'checkbox', name: 'pledge', id: 'p-' + id, checked: picked.includes(id), disabled: diff === 'hard' || (need > 1 && picked.length >= need && !picked.includes(id)),
+            onchange: e => { picked = need === 1 ? [id] : e.target.checked ? [...picked, id] : picked.filter(x => x !== id); draw('p-' + id); } }),
+          h('span', {}, h('b', {}, S.PLEDGES[id].name + (s.lastPledges.includes(id) ? ' (작년 공약)' : '')), h('br'), h('span', { class: 'dim' }, ruleOf(id, s))))),
+          h('p', { class: 'dim' }, `10~12월 평균으로 판정합니다. 은행의 본업인 새 대출을 ${S.T.minLoans}건 이상 해야 별을 받습니다.`)),
+        h('fieldset', { class: 'wide' }, h('legend', {}, `책상에 올릴 정책 (${slots.length}/3)`), h('p', { class: 'dim' }, '올해 원하는 때에 한 번씩 쓸 수 있습니다. 전망을 보고 고르세요.'),
+          h('div', { class: 'policies' }, list.map(id => { const P = S.POLICIES[id], on = slots.includes(id);
+            return h('button', { class: 'policy', id: 'c-' + id, 'aria-pressed': String(on), disabled: !on && slots.length >= 3, onclick: () => { slots = on ? slots.filter(x => x !== id) : [...slots, id]; draw('c-' + id); } },
+              svg('icon', Art.icon(id)), h('b', {}, P.name), h('span', {}, P.good), h('span', { class: 'cost' }, P.cost)); }))),
+        h('div', { class: 'row wide' }, h('button', { class: 'main big', disabled: !!err, onclick: () => begin(diff, picked, slots) }, '1년 시작'), err && h('span', { role: 'status' }, err)));
+      if (focusId) document.getElementById(focusId)?.focus();
+    }
+    show(box); draw();
+  }
+  function begin(diff, pledges, slots) {
+    const start = S.clone(s);
+    S.startYear(s, diff, pledges, slots);
+    snaps = { start, 1: S.clone(s) }; rewinds = 0; ghost = null; reason = null; play(1);
+  }
+  function retry() { // 그해를 처음부터: 사건이 새로 뽑히고, 정책도 다시 고른다
+    const keep = { diff: s.difficulty, pledges: s.pledges.slice(), slots: s.slots.slice() };
+    s = S.clone(snaps.start); s.seed = newSeed(); setup(keep);
+  }
+  const rewindsLeft = () => S.DIFF[s.difficulty].rewinds - rewinds;
+  function rewind(month) {
+    if (rewindsLeft() <= 0 || !snaps[month]) return;
+    ghost = { history: S.clone(s.history), from: month };
+    const was = s; s = S.clone(snaps[month]); rewinds++; reason = null;
+    for (const k of Object.keys(snaps)) if (+k > month) delete snaps[k];
+    play(0);
+    const lent = was.lentSum - s.lentSum; // 금고가 왜 달라졌는지 알려준다
+    msg = `${month}월 초로 돌아왔습니다. 금고 ${S.money(was.vault)} → ${S.money(s.vault)}.` + (lent > 0 ? ` 그 사이 빌려준 ${josaUl(S.money(lent))} 없던 일로 되돌렸습니다.` : ' 그 사이 들어오고 나간 돈을 되돌렸습니다.') + ' 바꿀 것을 바꾸고 "보통"을 누르세요.';
+    drawTop(); save();
+  }
+  const josaUl = t => S.josa(t, '을', '를');
+
+  // ---- 놀이 화면 -----------------------------------------------------------
+  const el = {};
+  function play(startSpeed) {
+    view = 'play'; speed = startSpeed; fast = false; clock = 0; msg = ''; stamping = false; openSlot = null;
+    for (const k of ['top', 'sign', 'scene', 'reason', 'desk', 'policy', 'money', 'pledges', 'cards', 'slots', 'ghost', 'news', 'rewind']) el[k] = h('div', { id: k });
+    el.scene.className = 'scene'; el.scene.tabIndex = 0; el.cards.setAttribute('aria-live', 'polite'); el.reason.setAttribute('role', 'status');
+    const hit = e => { const g = e.target.closest('[data-shop]'); if (!g || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); const again = reason && reason.shop === g.dataset.shop && reason.k === g.dataset.k; reason = { shop: g.dataset.shop, k: g.dataset.k, turn: again ? (reason.turn || 0) + 1 : 0 }; drawReason(); };
+    el.scene.addEventListener('click', hit); el.scene.addEventListener('keydown', hit);
+    buildTop(); buildPolicy(); el.state.className = 'state';
+    el.desk.append(h('div', { class: 'side' }, el.policy), h('div', { class: 'mid' }, el.cards), h('div', { class: 'side' }, el.slots, el.pledges)); // 자주 보는 것은 위에, 금고 장부와 되감기는 아래에
+    show(el.top, h('div', { class: 'stage' }, el.scene, el.sign, el.state), h('div', { class: 'under' }, el.reason, el.news), el.desk, h('div', { class: 'drawer' }, el.money, h('div', { class: 'stack' }, el.rewind, el.ghost)));
+    draw(); save();
+  }
+  function buildTop() {
+    el.date = h('strong'); el.fill = h('i'); el.state = h('span', { class: 'state', role: 'status' }); el.rank = h('span'); el.cash = h('span', { class: 'purse' });
+    el.speeds = [[0, '멈춤'], [1, '보통'], [2, '2배']].map(([v, t]) => h('button', { onclick: () => { speed = v; fast = false; msg = ''; drawTop(); }, 'data-v': String(v) }, t));
+    el.fast = h('button', { class: 'fast', onclick: () => { fast = !fast; if (speed === 0) speed = 1; msg = ''; drawTop(); } }, '다음 사건까지 ⏭');
+    el.dex = h('button', { onclick: openDex });
+    el.top.replaceChildren(el.date, h('div', { class: 'bar' }, el.fill), h('div', { class: 'row' }, el.speeds, el.fast), el.cash, el.rank, el.dex);
+  }
+  const reviewing = () => s.month === 6 && !s.reviewed; // 6월 점검을 읽는 동안은 시간이 멈춘다
+  const waiting = () => reviewing() || (s.difficulty === 'easy' && s.cards.length > 0);
+  function drawTop() {
+    el.date.textContent = `${s.year}년 차 ${s.month}월`;
+    el.speeds.forEach(b => b.setAttribute('aria-pressed', String(!fast && +b.dataset.v === speed)));
+    el.fast.setAttribute('aria-pressed', String(fast)); el.fast.disabled = waiting();
+    el.rank.textContent = `${S.RANKS[s.rank].name} ${starText(s.stars)}`; el.dex.textContent = dexCount();
+    const t = msg || (reviewing() ? '상반기 점검이 왔습니다. 책상을 봐주세요.' : speed === 0 ? '멈춰 있습니다.' : waiting() ? '손님이 기다려서 시간이 멈췄습니다.' : ''); if (el.state.textContent !== t) el.state.textContent = t;
+    el.fill.style.width = `${(s.week + clock / WEEK_MS) * 25}%`;
+  }
+  function buildPolicy() { // 다이얼은 돌리는 중 사라지면 안 되므로 한 번만 만든다
+    const dial = (id, name, key, min, max, hint, under) => {
+      const out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', Art.dial(s[key], min, max));
+      return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); drawForecast(); if (reviewing()) drawReview(); } }), under, h('p', { class: 'dim' }, hint));
+    };
+    el.depShown = s.depUnlocked; el.policy.className = 'paperbox';
+    el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
+    el.policy.replaceChildren(h('h2', {}, '금리 다이얼'), el.base, h('div', { class: 'knobs' },
+      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.', el.forecast),
+      s.depUnlocked ? dial('dep', '예금금리', 'depRate', S.T.depMin, S.T.depMax, '올리면 예금이 들어오지만, 이자도 더 나갑니다.') : h('p', { class: 'dim' }, '예금금리는 3월이나 금고가 줄어들 때 열립니다.')));
+  }
+  const wons = (a, b) => a === b ? `${a.toLocaleString('ko-KR')}원` : `${a.toLocaleString('ko-KR')}~${b.toLocaleString('ko-KR')}원`;
+  const riskText = f => { const band = `${s.pledges.includes('price') ? '공약' : '안정'} 범위`;
+    return { low: `${band}보다 쌉니다`, high: `${band}를 넘습니다`, both: '아직 어느 쪽으로든 갈 수 있습니다', maybeHigh: `${band}를 넘을 수 있습니다`, maybeLow: `${band} 아래로 내려갈 수 있습니다` }[f.risk] || `${band} 안입니다`; };
+  function drawForecast() { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
+    const f = Plan.forecast(s); if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
+    const x = v => Math.max(0, Math.min(100, (v + 0.25) * 200)), bar = (c, a, b) => { const i = h('i', { class: c }); i.style.left = x(a) + '%'; i.style.width = Math.max(1.5, x(b) - x(a)) + '%'; return i; }; // 눈금은 연초의 -25%에서 +25%
+    const band = S.T.priceBand, now = S.shopOf(s, 'bakery').price / s.base.price - 1, m = s.month;
+    el.forecast.replaceChildren(h('p', {}, `금리를 이대로 두면 연말 빵값 `, h('b', {}, wons(f.wonLo, f.wonHi))),
+      h('div', { class: 'track', 'aria-hidden': 'true' }, bar('safe', -band, band), bar('range' + (f.risk ? ' risky' : ''), f.lo, f.hi), bar('now', now - 0.003, now + 0.003)),
+      h('p', { class: f.risk ? 'bad' : 'good' }, riskText(f)), h('p', { class: 'dim' }, `초록 칸은 ${wons(f.safe[0], f.safe[1])}, 검은 선은 지금 빵값입니다. ` + (m <= 9 ? `지금 금리를 바꾸면 줄은 ${m + 2}월, 빵값은 ${m + 3}월부터 움직입니다.` : '지금 금리를 바꿔도 올해 빵값은 거의 움직이지 않습니다.')));
+  }
+  function drawReview() {
+    const r = Plan.review(s, snaps[1]), f = Plan.forecast(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
+    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (f ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : '') };
+    el.cards.replaceChildren(h('section', { class: 'doc review', 'aria-label': '상반기 점검' }, h('h3', {}, '상반기 점검'),
+      h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
+      r.say && h('p', { class: 'lesson' }, r.say),
+      r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
+      r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
+      h('ul', { class: 'pledges' }, s.pledges.map(p => { const ok = S.meets(s, p, m); return h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), S.PLEDGES[p].name, h('div', { class: 'dim' }, now[p])); })),
+      s.pledges.includes('price') && h('p', {}, '물가 공약은 10~12월 평균으로 따집니다. 금리로 빵값을 옮기려면 7월까지는 움직여야 합니다.'),
+      h('button', { class: 'main', id: 'review-ok', onclick: () => { s.reviewed = true; msg = ''; draw(); save(); } }, '하반기 시작')));
+  }
+  function drawMoney() {
+    el.cash.textContent = `금고 ${S.money(s.vault)}`; el.cash.className = 'purse' + (s.vault < 3000 ? ' bad' : '');
+    const diff = S.equity(s) - s.base.equity, L = S.loansTotal(s), row = (a, b, c) => [h('dt', {}, a), h('dd', { class: c }, b)];
+    el.money.className = 'paperbox';
+    el.money.replaceChildren(h('h2', {}, '금고 장부'), svg('safe', Art.safe(s)), h('p', { class: 'cash' + (s.vault < 3000 ? ' bad' : '') }, S.money(s.vault)), h('dl', { class: 'nums' },
+      row('빌려준 돈', S.money(L)), row('그중 변동금리', `${L ? Math.round(S.varTotal(s) / L * 100) : 0}%`), row('주민 예금', S.money(s.deposits)), s.bond ? row('갚을 은행채', S.money(s.bond), 'bad') : null,
+      row('받는 이자(월)', S.money(S.monthlyIn(s))), row('주는 이자(월)', S.money(S.monthlyOut(s))), row('재산, 연초보다', signed(diff), diff >= 0 ? 'good' : 'bad')));
+    el.base.textContent = s.rank >= 2 ? `중앙은행 기준금리 ${S.pct(s.baseRate)}` : ''; el.base.hidden = s.rank < 2;
+  }
+  function drawPledges() {
+    const m = S.metrics(s), now = { jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}` };
+    const line = (ok, name, rule, cur) => h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), name, h('div', { class: 'dim' }, rule), h('div', {}, cur));
+    el.pledges.className = 'paperbox';
+    el.pledges.replaceChildren(h('h2', {}, `공약 (난이도 ${S.DIFF[s.difficulty].name})`), h('ul', { class: 'pledges' }, s.pledges.map(p => line(S.meets(s, p, m), S.PLEDGES[p].name, ruleOf(p, s), '지금 ' + now[p])),
+      h('li', {}, h('b', { class: s.lent >= S.T.minLoans ? 'good' : null }, s.lent >= S.T.minLoans ? '채움 ' : '진행 중 '), `본업: 새 대출 ${Math.min(s.lent, 99)}/${S.T.minLoans}건`)));
+  }
+  function drawSlots() { // 접힌 카드는 이름과 상태만, 누르면 설명과 발동 단추가 펼쳐진다
+    const f = el.slots.contains(document.activeElement) ? document.activeElement.id : null;
+    el.slots.className = 'slots';
+    el.slots.replaceChildren(h('h2', {}, '정책 카드'), h('div', { class: 'slotrow' }, s.slots.map(id => {
+      const P = S.POLICIES[id], used = s.used.includes(id), left = (s.fx[id] || 0) - S.abs(s), why = used ? null : S.policyBlock(s, id), on = openSlot === id;
+      const state = used ? (left > 0 ? `발동 중, ${left}개월 남음` : '올해는 썼습니다') : why ? '지금은 못 씀' : '쓸 수 있음';
+      return h('div', { class: 'slot' + (used ? ' used' : '') }, h('button', { class: 'slothead', id: 's-' + id, 'aria-expanded': String(on), onclick: () => { openSlot = on ? null : id; drawSlots(); } }, svg('icon', Art.icon(id)), h('b', {}, P.name), h('span', { class: 'dim' }, state)),
+        on && h('div', { class: 'slotbody' }, h('p', {}, P.good), h('p', { class: 'bad' }, P.cost), !used && h('button', { class: 'main', id: 'go-' + id, disabled: !!why, onclick: () => { const r = S.activate(s, id); msg = r.why || `${josa(P.name)} 발동했습니다.`; if (r.ok) openSlot = null; learn(); draw(); save(); document.getElementById('s-' + id)?.focus(); } }, '발동'), why && h('p', { class: 'dim' }, why)));
+    })));
+    if (f) document.getElementById(f)?.focus({ preventScroll: true });
+  }
+  const josa = w => S.josa(w, '을', '를');
+  function drawScene() { const x = el.scene.scrollLeft, f = document.activeElement, key = el.scene.contains(f) && f.dataset.shop ? [f.dataset.shop, f.dataset.k] : null; el.scene.innerHTML = Art.street(s); el.scene.scrollLeft = x; if (key) el.scene.querySelector(`[data-shop="${key[0]}"][data-k="${key[1]}"]`)?.focus({ preventScroll: true }); }
+  function drawReason() {
+    const who = reason && reason.k === 'talk' ? reason.shop.slice(4) : null, v = who && Talk.talk(s, who, reason.turn);
+    const x = reason && !who && S.shopOf(s, reason.shop), name = { price: '가격', staff: x && x.open ? '직원' : '폐업', queue: '손님', flag: '전단지' };
+    el.reason.className = v ? 'talking' : '';
+    el.reason.replaceChildren(...(v ? [svg('portrait', Art.portrait(who, !v.happy)), h('div', {}, h('p', {}, h('b', {}, who + ' '), `"${v.say}"`), h('p', { class: 'dim' }, h('b', {}, '힌트 '), v.hint)),
+      h('p', { class: 'mood' }, `민심 ${Talk.mood(s)}/${s.residents.length}명 만족`, h('br'), v.more && h('span', { class: 'dim' }, '한 번 더 누르면 다른 이야기'))]
+      : x ? [h('b', {}, `${x.name} ${name[reason.k]} `), x.why[reason.k] || '지금은 특별한 일이 없어요.', h('span', { class: 'dim' }, x.open ? ` · 직원 ${x.staff}명${x.extra ? ', 기계 있음' : ''} · 빚 ${S.money(S.debt(x))}` : '')]
+        : [h('span', { class: 'dim' }, '주민을 누르면 마을 이야기를 들려줍니다. 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')]));
+  }
+  function drawCards() {
+    el.cards.className = 'cards'; if (reviewing()) { if (!document.getElementById('review-ok')) drawReview(); return; }
+    if (!s.cards.length) { el.cards.replaceChildren(h('div', { class: 'empty' }, h('p', {}, '책상이 비어 있습니다.'), h('p', {}, '거리를 살피거나 "다음 사건까지"를 눌러 시간을 넘기세요.'))); return; }
+    el.cards.replaceChildren(...s.cards.map(c => {
+      const who = c.shop ? S.shopOf(s, c.shop).name + ' 주인' : `주민 ${c.who}`, due = c.kind === 'maturity';
+      const kind = { expand: '확장 대출', rescue: '급한 대출', resident: '주민 대출', spec: '권리금 투자 대출', maturity: '만기' }[c.kind];
+      const card = h('section', { class: 'doc', 'aria-label': `${who} ${kind}` });
+      const act = o => () => { if (stamping) return;
+        const go = () => { stamping = false; const r = S.answer(s, c.id, o.id); msg = r.why || ''; learn(); draw(); save(); };
+        if (calmMotion.matches) return go();
+        stamping = true; card.append(h('div', { class: 'stamp ' + o.id }, o.label)); card.querySelectorAll('button').forEach(b => { b.disabled = true; }); setTimeout(go, 520); };
+      card.append(h('div', { class: 'dochead' }, svg('portrait', Art.portrait(c.shop || c.who, c.kind === 'rescue' || (c.what === 'stall'))), h('div', {}, h('span', { class: 'kind' }, kind), h('h3', {}, who), h('p', { class: 'sum' }, S.money(c.amount)), s.difficulty !== 'easy' && h('p', { class: 'dim' }, c.wait > 1 ? `${c.wait - 1}주 더 기다립니다` : '곧 떠납니다'))),
+        h('blockquote', {}, `"${c.say}"`), h('ul', { class: 'clues' }, c.clueText.map(t => h('li', {}, t))),
+        h('div', { class: 'offers' }, S.offers(s, c).map(o => { const poor = o.amount && s.vault <= o.amount, off = o.off;
+          return h('button', { class: 'offer ' + o.id, disabled: poor || off, onclick: act(o) }, h('b', {}, o.label + (o.amount && o.amount !== c.amount ? ` · ${S.money(o.amount)}` : '')), h('span', {}, poor ? '금고 돈이 모자랍니다.' : off ? '규제 중에는 쓸 수 없습니다.' : o.text)); })));
+      return card;
+    }));
+  }
+  const BIG = ['event', 'notice', 'unlock', 'crisis', 'close', 'warn']; // 멈춰서 볼 만한 소식
+  function drawSign() {
+    const on = s.events.filter(e => e.on).map(e => S.EVENTS[e.id].name).concat(s.turn && s.turn.on ? [S.TURNS[s.turn.id].name] : []);
+    const said = s.news.filter(n => BIG.includes(n.kind) && n.y === s.year && n.m === s.month).pop();
+    const t = said ? said.text : on.length ? '진행 중: ' + on.join(', ') : '';
+    el.sign.className = t ? 'sign' + (said && /crisis|close|warn/.test(said.kind) ? ' alert' : '') : ''; if (el.sign.textContent !== t) el.sign.textContent = t;
+  }
+  function drawNews() {
+    const top = el.news.querySelector('ul')?.scrollTop || 0;
+    const list = h('ul', { class: 'news', tabindex: '0', 'aria-label': '마을 소식' }, s.news.slice(-60).reverse().map(n => h('li', { class: n.kind }, h('span', { class: 'dim' }, `${n.y}년 ${n.m}월 `), n.text)));
+    el.news.className = 'paperbox'; el.news.replaceChildren(h('h2', {}, '마을 소식'), list); list.scrollTop = top;
+  }
+  function compare(old, now) {
+    const cell = m => m.shops.map(x => x.open ? `${x.name} ${x.staff}명` : `${x.name} 폐업`).join(', ');
+    const rows = [['일하는 주민', m => `${m.jobs}명`], ['빵값', m => `${m.bread.toLocaleString('ko-KR')}원`], ['금고 돈', m => S.money(m.vault)], ['은행 재산', m => S.money(m.equity)], ['대출금리', m => `${m.loanRate}%`], ['예금금리', m => `${m.depRate}%`], ['가게 직원', cell]];
+    return h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '되감기 전'), h('th', {}, '지금'))), h('tbody', {}, rows.map(([n, f]) => h('tr', {}, h('th', {}, n), h('td', {}, f(old)), h('td', {}, f(now))))));
+  }
+  function drawGhost() {
+    if (!ghost) { el.ghost.className = ''; el.ghost.replaceChildren(); return; }
+    const last = s.history[s.history.length - 1], old = last && ghost.history.find(x => x.month === last.month); el.ghost.className = 'paperbox';
+    if (!last || last.month < ghost.from) { el.ghost.replaceChildren(h('h2', {}, '두 마을 비교'), h('p', { class: 'dim' }, `${ghost.from}월이 끝나면 되감기 전 마을과 비교해 보여줍니다.`)); return; }
+    el.ghost.replaceChildren(h('h2', {}, `두 마을 비교 (${last.month}월 말)`), old ? compare(old, last) : h('p', { class: 'dim' }, '되감기 전에는 여기까지 가보지 않았습니다. 이제부터는 새로운 길입니다.'));
+  }
+  function rewindControl(def) {
+    const left = rewindsLeft(), months = Object.keys(snaps).filter(k => k !== 'start').map(Number);
+    const sel = h('select', { 'aria-label': '돌아갈 달' }, months.map(m => h('option', { value: String(m) }, `${m}월 초`)));
+    sel.value = String(def && months.includes(def) ? def : months[Math.max(0, months.length - 2)]); // 이번 달이 아니라 지난달을 먼저 고른다
+    return h('div', { class: 'row' }, sel, h('button', { disabled: left <= 0, onclick: () => rewind(+sel.value) }, '되감기'), h('span', { class: 'dim' }, left === Infinity ? '무제한' : `${left}번 남음`));
+  }
+  function drawRewind() {
+    const key = `${s.month}/${rewinds}`; if (el.rewind.dataset.key === key) return; // 고르는 중에 바뀌지 않게
+    el.rewind.dataset.key = key; el.rewind.className = 'paperbox';
+    el.rewind.replaceChildren(h('h2', {}, '되감기'), rewindControl());
+  }
+  function draw() {
+    if (el.depShown !== s.depUnlocked) buildPolicy();
+    drawTop(); drawScene(); drawMoney(); drawForecast(); drawPledges(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind();
+  }
+
+  // ---- 한 해의 결과 ----------------------------------------------------------
+  function finish() {
+    view = 'result'; learn(); save();
+    const j = S.judge(s), n = window.paper(s), last = s.history[s.history.length - 1], old = ghost && ghost.history.find(x => x.month === last.month);
+    const mean = { jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}` };
+    const heading = s.dead ? '은행이 문을 닫았습니다' : j.cleared ? '총괄 은행장으로 완주했습니다' : j.promoted ? `${S.RANKS[s.rank + 1].name}으로 승진합니다` : j.stars ? '1년을 잘 마쳤습니다' : '별을 받지 못했습니다';
+    const next = () => { S.finishYear(s); setup(); };
+    show(h('div', { class: 'result' }, h('h1', { tabindex: '-1' }, heading),
+      h('p', {}, `난이도 ${S.DIFF[s.difficulty].name} · 이번에 얻은 별 ${j.stars}개 · 모은 별 ${starText(j.total)}`),
+      h('article', { class: 'gazette' }, h('div', { class: 'mast' }, h('b', {}, '마을경제신문'), h('span', {}, `호외 · ${s.year}년 ${s.month}월`)), h('h2', {}, n.head), svg('scene', Art.street(s)), h('p', {}, n.body), h('p', { class: 'real' }, h('b', {}, '현실에서는 '), n.real)),
+      h('div', { class: 'paperbox' }, h('ul', { class: 'pledges' }, j.result.map(r => h('li', {}, h('b', { class: r.ok ? 'good' : 'bad' }, r.ok ? '지킴 ' : '못 지킴 '), S.PLEDGES[r.id].name, h('div', { class: 'dim' }, s.dead ? '은행이 문을 닫으면 공약은 모두 실패합니다.' : `${ruleOf(r.id, s)} · ${mean[r.id]}`))),
+        !s.dead && h('li', {}, h('b', { class: j.worked ? 'good' : 'bad' }, j.worked ? '채움 ' : '못 채움 '), `본업: 새 대출 ${s.lent}/${S.T.minLoans}건`))),
+      Talk.autopsy(s, j).map(a => h('section', { class: 'paperbox autopsy' }, h('h2', {}, a.title), h('p', {}, a.why),
+        a.flows.length ? h('dl', { class: 'nums flows' }, a.flows.map(([n, v], i) => [h('dt', {}, n), h('dd', { class: i && v < 0 ? 'bad' : i ? 'good' : null }, i ? signed(v) : S.money(v))])) : null,
+        h('p', { class: 'lesson' }, h('b', {}, S.TERMS[a.term][0] + ' '), S.TERMS[a.term][1]),
+        h('p', {}, h('b', {}, '이렇게 해볼 수 있었습니다')), h('ul', {}, a.tips.map(x => h('li', {}, x))))),
+      (j.broke || !j.worked) && h('div', { class: 'paperbox' }, h('p', {}, j.broke ? '금리는 늦게 나타나므로, 문제가 보이기 두 달 전을 골라두었습니다.' : '여름으로 돌아가 찾아온 손님에게 다시 답해보세요.'), rewindControl(j.broke ? Math.max(1, j.broke - 2) : 6)),
+      old ? h('div', { class: 'paperbox' }, h('h2', {}, '두 마을 비교 (마지막 달)'), compare(old, last)) : null,
+      h('div', { class: 'row' }, j.cleared ? h('button', { class: 'main big', onclick: () => { forget(); title(); } }, '새 마을에서 한 판 더') : j.stars ? h('button', { class: 'main big', onclick: next }, j.promoted ? '새 자리로' : '다음 해로') : null,
+        !j.promoted && h('button', { class: j.stars ? null : 'main big', onclick: retry }, '이 해를 처음부터 다시'), h('button', { onclick: openDex }, dexCount()))));
+    app.querySelector('h1').focus({ preventScroll: true });
+  }
+
+  // ---- 시간 ---------------------------------------------------------------
+  function brake(before, cards) { // 결정할 순간이 오면 빨리감기를 멈춘다
+    const fresh = s.news.filter(n => !before.has(n) && BIG.includes(n.kind));
+    if (!fresh.length && !s.cards.some(c => !cards.has(c) || c.wait <= 1)) return;
+    fast = false;
+    if (s.difficulty === 'easy' && fresh.length) { speed = 0; msg = '새 소식이 있어 멈췄습니다. "보통"이나 "다음 사건까지"를 누르세요.'; }
+  }
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(250, now - last); last = now;
+    if (view !== 'play' || speed === 0 || waiting() || stamping || document.hidden) return;
+    clock += dt * (fast ? FAST : speed);
+    if (clock >= WEEK_MS) {
+      clock = 0; const month = s.month, before = new Set(s.news), cards = new Set(s.cards); S.step(s); learn();
+      if (s.dead || s.ended) { finish(); return; }
+      if (s.month !== month) snaps[s.month] = S.clone(s);
+      if (fast) brake(before, cards);
+      if (reviewing()) fast = false;
+      draw(); save();
+    } else drawTop();
+  }, 100);
+
+  window.Game = { get state() { return s; }, get view() { return view; } }; // 확인용
+  title();
+})();
