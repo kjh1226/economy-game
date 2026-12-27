@@ -77,3 +77,15 @@ test('별 3개면 승진하고 주민이 늘며, 재산은 그대로', () => { c
 test('문 닫은 가게에는 다음 해에 새 주인이 온다', () => { const s = fresh(); Object.assign(s.shops[0], { open: false, staff: 0, loans: [] }); s.residents.forEach(r => { if (r.job === 'bakery') r.job = null; }); s.history = [{ jobs: 1, price: 1, equity: 0 }]; S.finishYear(s); S.startYear(s, 'easy', ['price']); assert.ok(s.shops[0].open); check(s); });
 test('권리금이 꺼지면 투기 대출이 부실해지고, 한도를 줄였으면 거의 돌려받는다', () => { const go = rec => { const s = fresh(3); s.shops[2].loans.push({ p: 4000, due: 99, kind: 'spec', fix: null, add: 0, rec, level: 1.4 }); s.premium = 1.3; s.loanRate = 9; s.rateWeeks = [9, 9, 9, 9]; until(s, s => !s.shops[2].loans.some(l => l.kind === 'spec')); return S.equity(s); }; assert.ok(go(0.95) - go(0.5) > 1500); });
 test('카드마다 답이 세 가지', () => { for (let i = 0; i < 40; i++) run(i, 'hard', s => { s.cards.slice().forEach((c, k) => { const o = S.offers(s, c); assert.equal(o.length, 3); assert.ok(o.every(x => x.text && x.label)); S.answer(s, c.id, ['full', 'alt', 'no'][(k + s.month) % 3]); }); }, 4); });
+
+// ---- 수레 장사와 되감기 안내 ----
+const cart = () => { const s = fresh(), who = s.residents.find(r => !r.job); who.job = 'stall'; s.resLoans.push({ p: 2000, due: 99, kind: 'stall', fix: null, add: 0, rec: 0.7, who: who.name }); s.events = []; return s; };
+test('가게가 기계를 들여도 수레 손님은 그대로', () => { const s = cart(), c = S.clone(s); c.shops.forEach(x => { x.extra = 3; }); for (let i = 0; i < 3; i++) { S.step(s); S.step(c); } assert.equal(S.stall(s, s.resLoans[0]).crowd, S.stall(c, c.resLoans[0]).crowd); });
+test('수레는 접기 한 달 전에 경고하고, 나아지면 버틴다', () => {
+  const s = cart(); s.traffic = 5; S.step(s); S.step(s); assert.ok(s.resLoans[0].warn); assert.equal(s.news.filter(n => n.kind === 'warn').length, 1);
+  const c = S.clone(s), week = x => { for (let i = 0; i < 4; i++) { x.traffic = i === 3 ? x.low : x.traffic; S.step(x); } };
+  s.low = 5; c.low = 20; week(s); week(c);
+  assert.equal(s.resLoans.length, 0); assert.ok(s.news.some(n => n.kind === 'close' && /600만|1,400만/.test(n.text)));
+  assert.equal(c.resLoans.length, 1); assert.equal(c.resLoans[0].warn, false);
+});
+test('올해 빌려준 금액을 세고, 되감으면 그만큼 되돌아간다', () => { const s = S.newTown(1); S.startYear(s, 'easy', ['jobs']); const c = S.clone(s); while (!s.cards.length) S.step(s); const a = s.cards[0].amount; S.answer(s, s.cards[0].id, 'full'); assert.equal(s.lentSum - c.lentSum, a); });

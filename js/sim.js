@@ -26,6 +26,7 @@
     shadowDrag: 0.03, closedDrag: 0.03,
     specialCost: 0.5, refiRate: 4,
     cardWait: 4,        // 손님이 기다리는 주
+    stallNeed: 0.9, stallRate: 8.5, // 수레 장사가 버티는 손님 수(평소 대비)와 이자
     priceBand: 0.10, starsToPromote: 3, turnAt: 2,
     rankLoan: [0, 1, 1.25, 1.5], growNew: 1.06, extra: 0.6, // 새 설비가 손님을 끄는 힘, 기계 한 대가 하는 일
     minLoans: 3,        // 은행의 본업: 1년에 새 대출이 이보다 적으면 별이 없다
@@ -163,12 +164,12 @@
         shop('clothes', '옷가게', 30000, 1, 0.18, 220, mkLoan(3000, 18, 'old')),
       ],
       residents: NAMES.slice(0, 10).map(name => ({ name, job: null, idle: 0 })), resLoans: [],
-      demandJobs: 6, houseBoost: 0, storage: false, cards: [], cardLog: {}, visitors: 0, lent: 0,
+      demandJobs: 6, houseBoost: 0, storage: false, cards: [], cardLog: {}, visitors: 0, lent: 0, lentSum: 0,
       slots: [], used: [], fx: {}, events: [], news: [], terms: [], history: [], lastPledges: [], dead: false, ended: false,
     };
     let i = 0;
     for (const x of s.shops) for (let k = 0; k < x.staff; k++) s.residents[i++].job = x.id;
-    demand(s, 5).forEach(([x, r]) => { x.ratio = r; }); // 첫 손님의 단서도 사실이 되도록 처음부터 계산해 둔다
+    s.traffic = traffic(s, 5); demand(s, 5).forEach(([x, r]) => { x.ratio = r; }); // 첫 손님의 단서도 사실이 되도록 처음부터 계산해 둔다
     return s;
   }
 
@@ -184,7 +185,7 @@
     if (seed !== undefined) s.seed = seed;
     const d = DIFF[difficulty], ids = Object.keys(EVENTS), o = outlook(s);
     s.difficulty = difficulty; s.pledges = pledges.slice(); s.slots = (slots || []).slice(0, 3); s.used = []; s.fx = {};
-    s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0;
+    s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0;
     for (const x of s.shops) if (!x.open) { // 빈 점포에는 새 주인이 들어온다
       Object.assign(x, { open: true, staff: 0, slots: 1, extra: 0, cash: 300, loans: [], shadow: 0, pending: [], missed: false, profit: 0, lastRatio: undefined });
       x.why.staff = '새 주인이 가게를 열었어요.'; news(s, `${x.name} 자리에 새 주인이 들어왔어요.`, 'good');
@@ -306,7 +307,7 @@
     const alt = choice === 'alt';
     const fix = alt && c.alt === 'fixed' ? c.rate : null;
     const loan = mkLoan(o.amount, abs(s) + 12, c.kind, fix, alt && c.alt === 'secured' ? 2 : 0, (alt && (c.alt === 'secured' || c.alt === 'ltv')) ? T.secured : c.kind === 'spec' ? 0.5 : T.recover);
-    s.vault -= o.amount; s.lent++;
+    s.vault -= o.amount; s.lent++; s.lentSum += o.amount;
     if (fix !== null) term(s, 'fixed');
     if (alt && c.alt === 'secured') { term(s, 'spread'); term(s, 'collateral'); }
     if (alt && c.alt === 'ltv') term(s, 'ltv');
@@ -427,13 +428,22 @@
   }
   const food = x => x.id === 'bakery' || x.id === 'diner';
 
-  // 가게마다 손님이 일손의 몇 배나 오는지
-  function demand(s, rate) {
+  // 거리에 나온 손님 수. 가게의 일손이나 기계와는 상관없다
+  function traffic(s, rate) {
     const r = rate - shift(s);
     let mult = 1 - T.rateEffect * (r - 5) - T.rateShock * Math.max(0, r - 7) - 0.008 * (s.depRate - depRef(s));
     mult *= s.vital * (1 - T.shadowDrag * s.shops.filter(x => x.shadow).length) * (1 - T.closedDrag * s.shops.filter(x => !x.open).length);
     if (fx(s, 'ltv')) mult *= 0.97;
-    const total = (T.outside + T.rankCrowd * (s.rank - 1) + T.spend * s.demandJobs) * mult + (active(s, 'festival') ? 1.8 : 0) + (fx(s, 'voucher') ? 1.2 : 0);
+    return (T.outside + T.rankCrowd * (s.rank - 1) + T.spend * s.demandJobs) * mult + (active(s, 'festival') ? 1.8 : 0) + (fx(s, 'voucher') ? 1.2 : 0);
+  }
+  const usual = s => T.outside + T.rankCrowd * (s.rank - 1) + T.spend * s.residents.length * 0.6; // 주민 60%가 일할 때의 평소 거리
+  function stall(s, l) { // 수레 장사는 거리 손님과 자기 이자만 본다
+    const crowd = s.traffic / usual(s), rate = rateOf(s, l);
+    return { crowd, rate, bad: crowd < T.stallNeed ? '거리에 손님이 줄어서' : rate > T.stallRate ? '이자를 감당하지 못해서' : null };
+  }
+  // 가게마다 손님이 일손의 몇 배나 오는지
+  function demand(s, rate) {
+    const total = traffic(s, rate);
     const crowdBakery = s.shops[0].open && s.shops[0].ratio > 1.05;
     const weight = x => x.share * (x.id === 'flower' ? (s.month >= 3 && s.month <= 5 ? 1.12 : 1) * (crowdBakery ? 1.08 : 1) : 1)
       * (x.id === 'tools' && s.houseBoost > 0 ? 1.15 : 1) / Math.pow(x.price, 0.6);
@@ -502,13 +512,15 @@
         // 금리가 너무 높으면 은행에 오지도 못하고 사채를 찾는다
         if (x.open && avgLoan(s) - shift(s) >= 8 && x.profit < 0 && x.cash < 170) borrowShadow(s, x);
       }
-      for (const l of s.resLoans.slice()) { // 수레 장사는 마을에 손님이 있어야 버틴다
+      for (const l of s.resLoans.slice()) { // 수레 장사: 한 달 전에 경고하고, 그래도 나아지지 않으면 접는다
         const r = s.residents.find(r => r.name === l.who);
-        if (l.kind === 'stall' && r.job === 'stall' && (s.crowd < 0.86 || rateOf(s, l) > 8.5)) {
-          r.job = null; r.idle = 0; s.resLoans.splice(s.resLoans.indexOf(l), 1); s.vault += l.p * l.rec;
-          s.cards = s.cards.filter(c => !(c.kind === 'maturity' && c.who === l.who));
-          news(s, `${r.name}의 수레가 ${s.crowd < 0.86 ? '손님이 줄어서' : '이자를 감당하지 못해서'} 장사를 접었어요.`, 'bad'); term(s, 'default');
-        }
+        if (l.kind !== 'stall' || r.job !== 'stall') continue;
+        const { bad } = stall(s, l);
+        if (!bad) { if (l.warn) { l.warn = false; news(s, `${r.name}의 수레가 고비를 넘겼어요.`, 'good'); } continue; }
+        if (!l.warn) { l.warn = true; news(s, `${r.name}의 수레가 ${bad} 힘들어해요. 다음 달에도 이대로면 장사를 접어야 해요.`, 'warn'); continue; }
+        r.job = null; r.idle = 0; s.resLoans.splice(s.resLoans.indexOf(l), 1); const back = l.p * (fx(s, 'guarantee') ? T.secured : l.rec); s.vault += back;
+        s.cards = s.cards.filter(c => !(c.kind === 'maturity' && c.who === l.who));
+        news(s, `${r.name}의 수레가 ${bad} 장사를 접었어요. 빌려준 ${money(l.p)} 중 ${money(back)}만 돌려받았어요.`, 'close'); term(s, 'default');
       }
       for (const r of s.residents) if (!r.job) r.idle++;
       if (DIFF[s.difficulty].notice === 'rumor') for (const e of s.events) if (s.month === e.start - 1) e.rumor = true;
@@ -516,15 +528,14 @@
     function customers(s) {
       const rate = s.rateHist[s.rateHist.length - 2]; // 두 달 전 금리의 영향
       s.vital = Math.max(T.vitalMin, s.vital - T.aging);
-      let cap = 0, all = 0;
+      s.traffic = traffic(s, rate);
       const r = rate - shift(s), list = demand(s, rate), old = s.vital < 0.93;
       for (const [x, ratio] of list) {
-        const before = x.ratio; x.ratio = ratio; cap += capOf(x); all += ratio * capOf(x);
+        const before = x.ratio; x.ratio = ratio;
         const up = ratio > before + 0.02, down = ratio < before - 0.02;
         if (up) x.why.queue = active(s, 'festival') ? '축제 손님이 몰려 줄이 길어졌어요.' : fx(s, 'voucher') ? '지역상품권을 쓰려는 손님이 늘었어요.' : r < 5 ? '금리가 낮아 주민들이 돈을 더 써요.' : x.id === 'flower' && s.shops[0].ratio > 1.05 ? '빵집에 줄 선 손님들이 들렀다 가요.' : '일하는 주민이 늘어 손님이 많아졌어요.';
         if (down) x.why.queue = s.shops.some(k => k.shadow) ? '사채 이자로 돈이 새어 나가 주민들이 지갑을 닫았어요.' : r > 5.4 ? '두 달 전 오른 금리 탓에 주민들이 돈을 아껴요.' : s.shops.some(k => !k.open) ? '문 닫은 가게가 있어 거리가 썰렁해졌어요.' : old ? '새 투자가 없어 거리가 낡아 손님이 줄었어요.' : '일손이 늘었거나 손님이 줄어 줄이 짧아졌어요.';
       }
-      s.crowd = cap ? all / cap : 0;
       s.demandJobs = employed(s); if (s.houseBoost) s.houseBoost--;
       visit(s, 1);
       for (const e of s.events) if (e.rumor) { e.rumor = false; news(s, EVENTS[e.id].rumor, 'event'); }
@@ -651,6 +662,6 @@
 
   const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, answer, offers,
     policyBlock, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
-    breadPrice, capOf, debt, shopOf, active, fx, abs, meets, healthy };
+    breadPrice, capOf, debt, shopOf, active, fx, abs, meets, healthy, stall };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);
