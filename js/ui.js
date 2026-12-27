@@ -34,7 +34,7 @@
   function openDex() {
     const was = speed; speed = 0;
     dexBox.replaceChildren(h('div', { class: 'dexhead' }, h('h2', { id: 'dex-title' }, dexCount()), h('button', { onclick: () => dexBox.close() }, '닫기')),
-      h('p', { class: 'dim' }, '게임에서 직접 겪은 말만 열립니다.'),
+      h('p', { class: 'dim note' }, '게임에서 직접 겪은 말만 열립니다.'),
       h('dl', { class: 'dex' }, Object.entries(S.TERMS).map(([k, [n, d]]) => known.includes(k) ? h('div', {}, h('dt', {}, n), h('dd', {}, d)) : h('div', { class: 'locked' }, h('dt', {}, '아직 겪지 않음'), h('dd', {}, '？')))));
     dexBox.onclose = () => { speed = was; if (view === 'play') drawTop(); };
     dexBox.showModal();
@@ -50,24 +50,39 @@
   }
   function forget() { try { localStorage.removeItem(SAVE); } catch (e) { /* 저장이 막혀 있으면 지울 것도 없다 */ } }
   function resume(d) {
-    s = d.s; snaps = d.snaps || {}; rewinds = d.rewinds || 0; ghost = d.ghost || null; reason = null;
+    s = d.s; snaps = d.snaps || {}; for (const t of [s, ...Object.values(snaps)]) if (t.monthRate === undefined) t.monthRate = t.loanRate; // 금리 제한이 없던 때의 저장 rewinds = d.rewinds || 0; ghost = d.ghost || null; reason = null;
     if (d.view === 'setup') setup(d.choice);
     else if (d.view === 'result') finish();
     else { play(0); msg = '저장된 곳에서 이어집니다. "보통"을 누르면 시간이 흐릅니다.'; drawTop(); }
   }
   addEventListener('pagehide', () => { if (view !== 'title') save(); });
 
-  // ---- 시작 화면 ----------------------------------------------------------
+  // ---- 시작 화면: 마을에 아침이 오고 간판이 내려온다 ------------------------------
+  let opened = false; // 여는 장면은 처음 한 번만
+  function openHelp() {
+    dexBox.replaceChildren(h('div', { class: 'dexhead' }, h('h2', { id: 'dex-title' }, '게임 방법'), h('button', { onclick: () => dexBox.close() }, '닫기')),
+      h('div', { class: 'guide' }, svg('portrait', Art.portrait('banker')), h('p', {}, '작은 마을에 하나뿐인 은행을 맡았습니다. 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하세요. 내 결정이 거리의 모습을 바꿉니다.')),
+      h('ul', { class: 'help' }, h('li', {}, '금리의 효과는 몇 달 뒤에 나타납니다. 가게 앞 줄을 보고 미리 움직이세요.'), h('li', {}, '거리의 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.'), h('li', {}, '한 해는 약 6분입니다. 진행은 이 브라우저에 자동으로 저장됩니다.')));
+    dexBox.onclose = null; dexBox.showModal();
+  }
   function title() {
     view = 'title';
     const demo = S.newTown(5), d = saved(); demo.month = 4;
     let sure = !d; // 저장된 마을이 있으면 한 번 더 묻고 지운다
-    const fresh = h('button', { class: d ? null : 'main big', onclick: () => { if (!sure) { sure = true; fresh.textContent = '저장된 마을을 지우고 시작하기'; return; } s = S.newTown(newSeed()); setup(); } }, d ? '새 마을에서 시작' : '은행 맡기');
+    const fresh = h('button', { class: d ? null : 'main big', onclick: () => { if (!sure) { sure = true; fresh.textContent = '저장된 마을을 지우고 시작하기'; return; } s = S.newTown(newSeed()); setup(); } }, d ? '새 마을에서 시작' : '시작하기');
     const where = d && `${d.s.year}년 차 ${d.view === 'setup' ? '준비' : d.view === 'result' ? '결과' : d.s.month + '월'} · ${S.RANKS[d.s.rank].name}`;
-    show(h('div', { class: 'title' }, svg('scene', Art.street(demo)), h('div', { class: 'titlebox' },
-      h('h1', {}, '마을 은행장'), h('p', {}, '작은 마을에 하나뿐인 은행을 맡았습니다. 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하세요. 내 결정이 거리의 모습을 바꿉니다.'),
-      h('div', { class: 'row' }, d && h('button', { class: 'main big', onclick: () => resume(d) }, `이어하기 (${where})`), fresh, h('button', { onclick: openDex }, dexCount())),
-      h('ul', { class: 'dim' }, h('li', {}, '한 해는 약 6분입니다. 진행은 이 브라우저에 자동으로 저장됩니다.'), h('li', {}, '금리의 효과는 몇 달 뒤에 나타납니다. 가게 앞 줄을 보고 미리 움직이세요.'), h('li', {}, '거리의 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')))));
+    const town = svg('town', Art.title(demo)); town.inert = true; town.setAttribute('aria-hidden', 'true'); // 시작 화면의 마을은 보기만 한다
+    const box = h('div', { class: 'title' }, town,
+      h('div', { class: 'board' }, h('h1', {}, svg('logo', window.logo()), h('span', { class: 'hidden' }, '은행장 키우기')), h('p', {}, '작은 마을에 하나뿐인 은행을 맡아보세요')),
+      h('div', { class: 'menu' }, d ? h('button', { class: 'main big', onclick: () => resume(d) }, '이어하기', h('small', {}, where)) : fresh,
+        h('div', { class: 'row' }, d && fresh, h('button', { onclick: openHelp }, '게임 방법'), h('button', { onclick: openDex }, dexCount()))));
+    if (!opened && !calmMotion.matches) { // 누르거나 키를 치면 바로 아침이 된다
+      const wake = e => { if (e && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); clearTimeout(timer); box.classList.remove('intro'); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); };
+      const timer = setTimeout(wake, 5200); box.classList.add('intro'); addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+    }
+    const fit = () => { if (view !== 'title') { removeEventListener('resize', fit); return; } town.firstChild.setAttribute('viewBox', Art.titleView(innerWidth, innerHeight)); };
+    addEventListener('resize', fit); fit();
+    opened = true; show(box);
   }
 
   // ---- 연초 준비: 전망, 난이도, 공약, 정책 3칸 --------------------------------
@@ -155,21 +170,29 @@
   }
   function buildPolicy() { // 다이얼은 돌리는 중 사라지면 안 되므로 한 번만 만든다
     const dial = (id, name, key, min, max, hint, under) => {
-      const out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', Art.dial(s[key], min, max));
+      const loan = key === 'loanRate', turn = () => Art.dial(s[key], min, max, loan ? S.loanRange(s) : null), out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', turn()), note = h('p', { class: 'dim' }, hint);
+      if (loan) { el.loanHint = note; el.turnLoan = () => { face.innerHTML = turn(); }; }
       return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
-        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { s[key] = +e.target.value; out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = Art.dial(s[key], min, max); drawMoney(); drawForecast(); if (reviewing()) drawReview(); } }), under, h('p', { class: 'dim' }, hint));
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { const v = +e.target.value, free = loan ? S.setLoan(s, v) : (s[key] = v, true); if (!free) e.target.value = String(s[key]); out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = turn(); drawMoney(); drawForecast(!free); if (reviewing()) drawReview(); } }), under, note);
     };
     el.depShown = s.depUnlocked; el.policy.className = 'paperbox';
     el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
     el.policy.replaceChildren(h('h2', {}, '금리 다이얼'), el.base, h('div', { class: 'knobs' },
-      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.', el.forecast),
+      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, LOAN_HINT, el.forecast),
       s.depUnlocked ? dial('dep', '예금금리', 'depRate', S.T.depMin, S.T.depMax, '올리면 예금이 들어오지만, 이자도 더 나갑니다.') : h('p', { class: 'dim' }, '예금금리는 3월이나 금고가 줄어들 때 열립니다.')));
   }
   const wons = (a, b) => a === b ? `${a.toLocaleString('ko-KR')}원` : `${a.toLocaleString('ko-KR')}~${b.toLocaleString('ko-KR')}원`;
   const riskText = f => { const band = `${s.pledges.includes('price') ? '공약' : '안정'} 범위`;
     return { low: `${band}보다 쌉니다`, high: `${band}를 넘습니다`, both: '아직 어느 쪽으로든 갈 수 있습니다', maybeHigh: `${band}를 넘을 수 있습니다`, maybeLow: `${band} 아래로 내려갈 수 있습니다` }[f.risk] || `${band} 안입니다`; };
-  function drawForecast() { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
-    const f = Plan.forecast(s); if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
+  const LOAN_HINT = '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.';
+  function loanHint(f, capped) { // 한 줄만 보여준다. 금리 숫자 대신 마을에서 벌어지는 일을 말한다
+    if (capped) return `대출금리는 한 달에 ${S.T.loanStep}%p까지만 바꿀 수 있습니다.`;
+    if (f && f.short) return '이대로면 빵집이 직원을 내보내 빵이 모자랍니다. 손님이 줄어도 값은 덜 내려갑니다.';
+    return S.strained(s) ? '이자가 부담스러워 빌리러 오는 가게가 줄고, 주민들도 지갑을 닫습니다.' : LOAN_HINT;
+  }
+  function drawForecast(capped) { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
+    const f = Plan.forecast(s), hint = loanHint(f, capped); if (el.loanHint.textContent !== hint) el.loanHint.textContent = hint; el.turnLoan();
+    if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
     const x = v => Math.max(0, Math.min(100, (v + 0.25) * 200)), bar = (c, a, b) => { const i = h('i', { class: c }); i.style.left = x(a) + '%'; i.style.width = Math.max(1.5, x(b) - x(a)) + '%'; return i; }; // 눈금은 연초의 -25%에서 +25%
     const band = S.T.priceBand, now = S.shopOf(s, 'bakery').price / s.base.price - 1, m = s.month;
     el.forecast.replaceChildren(h('p', {}, `금리를 이대로 두면 연말 빵값 `, h('b', {}, wons(f.wonLo, f.wonHi))),

@@ -46,7 +46,7 @@ const bots = {
 function year(s, bot, diff, pledges) {
   s.turn0 = S.outlook(s).turn; S.startYear(s, diff, pledges || ALL, bot.pick ? bot.pick(s) : []);
   while (!s.ended && !s.dead) {
-    if (bot.rate) s.loanRate = bot.rate(s);
+    if (bot.rate) S.setLoan(s, bot.rate(s));
     if (bot.dep && s.depUnlocked) s.depRate = bot.dep(s);
     S.step(s);
     if (bot.policy) bot.policy(s);
@@ -95,5 +95,5 @@ for (const [diff, pls] of [['easy', [['jobs'], ['price'], ['bank']]], ['normal',
     worst.push([win / n * 100, S.DIFF[diff].name, pl.join('+'), `대출 ${r}% 예금 ${d}%`]);
   }
 for (const d of ['하', '중', '상']) console.log(worst.filter(w => w[1] === d).sort((a, b) => b[0] - a[0]).slice(0, 3).map(w => `${w[1]} ${w[2]} ${w[3]}: ${w[0].toFixed(0)}%`).join(' | '));
-{ let e = [0, 0]; [() => 6.25, s => s.week === 3 ? 10 : 5].forEach((rate, k) => { for (let i = 0; i < N; i++) { const s = S.newTown(seed(i)); year(s, { rate }, 'normal'); e[k] += (S.equity(s) - s.base.equity) / N; } });
-  console.log(`금리 껐다 켜기: 재산 변화 평균이 같은 6.25% 고정 ${e[0].toFixed(0)}, 한 주만 10% ${e[1].toFixed(0)}`); }
+{ let e = [0, 0]; [() => 5.25, s => s.week === 3 ? 6 : 5].forEach((rate, k) => { for (let i = 0; i < N; i++) { const s = S.newTown(seed(i)); year(s, { rate }, 'normal'); e[k] += (S.equity(s) - s.base.equity) / N; } });
+  console.log(`금리 껐다 켜기: 재산 변화 평균이 같은 5.25% 고정 ${e[0].toFixed(0)}, 한 주만 6% ${e[1].toFixed(0)}`); }

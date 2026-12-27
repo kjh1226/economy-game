@@ -14,6 +14,7 @@
     diner: { skin: 1, hair: 0, wear: '#c9422e', style: 'bun', hat: 'band', apron: '#f4efe6' },
     tools: { skin: 1, hair: 5, wear: '#4c6a92', style: 'short', hat: 'cap', beard: true, apron: '#8a6a3f' },
     clothes: { skin: 0, hair: 3, wear: '#7d5ba6', style: 'bob', glasses: true },
+    banker: { skin: 0, hair: 1, wear: '#2f4a6b', style: 'short', glasses: true, tie: '#c9422e' },
   };
   function person(id, o) {
     o = o || {}; const h = hash(id), L = LOOK[id] || { skin: h % 4, hair: (h >>> 3) % 5, wear: WEAR[(h >>> 5) % 8], style: ['short', 'long', 'bob', 'bun'][(h >>> 8) % 4], glasses: h % 7 === 0 };
@@ -26,6 +27,7 @@
     g += `<path d="M10 92 V62 Q10 48 24 47 H36 Q50 48 50 62 V92 Z" fill="${wear}"/>` + rect(25, 40, 10, 12, skin);
     g += `<path d="M10 62 q-6 12 -2 24" stroke="${wear}" stroke-width="8" fill="none" stroke-linecap="round"/><path d="M50 62 q6 12 2 24" stroke="${wear}" stroke-width="8" fill="none" stroke-linecap="round"/>`;
     if (L.apron || o.apron) g += `<path d="M18 58 H42 V92 H18Z" fill="${L.apron || o.apron}"/><path d="M20 58 L24 47 M40 58 L36 47" stroke="${L.apron || o.apron}" stroke-width="3"/>`;
+    if (L.tie) g += `<path d="M22 47L30 60L38 47Z" fill="#fff"/><path d="M28 49h4l2 18 -4 6 -4 -6z" fill="${L.tie}"/>`;
     g += `<circle cx="30" cy="26" r="18" fill="${skin}"/>`;
     g += `<path d="M12 26 Q10 6 30 6 Q50 6 48 26 Q44 15 33 15 Q19 14 12 26Z" fill="${hair}"/>`;
     if (L.style === 'bun') g += `<circle cx="30" cy="4" r="7" fill="${hair}"/>`;
@@ -58,7 +60,8 @@
     if (id === 'tools') return `<path d="M34 112l14 -16" stroke="#8a5a34" stroke-width="4"/>${rect(42, 90, 16, 7, '#59636e', 'transform="rotate(40 50 94)"')}<circle cx="82" cy="104" r="8" fill="none" stroke="#59636e" stroke-width="5"/>${rect(102, 98, 16, 14, '#c98a2b')}`;
     return ['#c8527a', '#3b7ea1', '#e0a030'].map((c, i) => `<path d="M${32 + i * 32} 94l6 -4h10l6 4 -4 6 -2 -2v14h-10v-14l-2 2z" fill="${c}"/>`).join('');
   }
-  function shop(s, x, i) { // 폭 200, 바닥이 y=0이 되도록 위로 쌓는다
+  const shop = (s, x, i) => `<g transform="translate(${36 + i * 226} 356)">${front(s, x)}</g>`;
+  function front(s, x) { // 폭 200, 바닥이 y=0이 되도록 위로 쌓는다
     const c = SHOP[x.id], floors = s.rank, H = 160, up = (floors - 1) * 62, open = x.open;
     const why = (k, label, inner) => `<g class="hot" data-shop="${x.id}" data-k="${k}" role="button" tabindex="0" aria-label="${label}">${inner}</g>`;
     let g = `<ellipse cx="100" cy="3" rx="108" ry="7" fill="#000" opacity=".12"/>`;
@@ -77,10 +80,10 @@
       let win = rect(14, -104, 124, 76, x.staff ? '#fff1c4' : '#a9bcc6', `stroke="${c.dark}" stroke-width="4"`);
       const team = s.residents.filter(r => r.job === x.id), n = team.length, gap = Math.min(28, 104 / Math.max(1, n));
       const crew = `<svg x="16" y="-102" width="120" height="72" viewBox="0 0 120 72">${team.map((r, k) => talker(r, `<rect x="${2 + k * gap}" y="0" width="${gap}" height="72" fill="transparent"/>` + at(4 + k * gap, 12, 0.55, person(r.name, { bust: true, apron: c.a })))).join('')}</svg>`;
-      let front = '';
-      if (x.extra) front += `<g transform="translate(122 -90)"><circle r="8" fill="none" stroke="#59636e" stroke-width="5" stroke-dasharray="4 2.300"/><circle r="4" fill="#59636e"/></g>`;
-      front += `<g transform="translate(0 -138)" pointer-events="none">${rect(16, 104, 120, 8, c.dark)}${goods(x.id)}</g>`;
-      g += why('staff', `${x.name} 직원 ${x.staff}명, 이유 보기`, win) + crew + front;
+      let extra = '';
+      if (x.extra) extra += `<g transform="translate(122 -90)"><circle r="8" fill="none" stroke="#59636e" stroke-width="5" stroke-dasharray="4 2.300"/><circle r="4" fill="#59636e"/></g>`;
+      extra += `<g transform="translate(0 -138)" pointer-events="none">${rect(16, 104, 120, 8, c.dark)}${goods(x.id)}</g>`;
+      g += why('staff', `${x.name} 직원 ${x.staff}명, 이유 보기`, win) + crew + extra;
       g += rect(148, -98, 40, 98, c.dark, 'rx="3"') + rect(154, -90, 28, 46, '#cfe3ea') + `<circle cx="156" cy="-34" r="3" fill="#ffd45e"/>`;
       g += `<g>${Array.from({ length: 10 }, (_, k) => `<path d="M${k * 20} -126h20v16q-10 10 -20 0z" fill="${k % 2 ? c.b : c.a}"/>`).join('')}</g>`;
       const won = (Math.round(x.price0 * x.price / 50) * 50).toLocaleString('ko-KR'), trend = x.price > 1.05 ? '#a32a2a' : x.price < 0.95 ? '#235a9c' : '#2b2118';
@@ -94,7 +97,7 @@
       const line = Array.from({ length: q }, (_, k) => at(128 - k * 17, -46, 0.52, person(`${x.id}${k}${s.month % 3}`), `class="bob" style="animation-delay:${-(k * 0.23).toFixed(2)}s"`)).reverse().join('');
       g += why('queue', `${x.name} 앞 줄 ${q}명, 이유 보기`, rect(0, -26, 146, 44, 'transparent') + line);
     }
-    return `<g transform="translate(${36 + i * 226} 356)">${g}</g>`;
+    return g;
   }
 
   // ---- 거리 전체 ----
@@ -130,6 +133,47 @@
     return `<svg viewBox="0 ${y0} ${W} ${430 - y0}" role="group" aria-label="마을 거리">${g}</svg>`;
   }
 
+  // ---- 시작 화면: 밤에서 아침이 되는 마을. 움직임은 style.css의 .title 아래에 있다 ----
+  const TITLE = { x: -700, w: 3060, top: -700, h: 2000, y: 560, mid: 830, shops: [['flower', 239], ['bakery', 465], ['diner', 995], ['tools', 1221], ['clothes', 1447]], walkers: ['민수', '하늘', '유나', '도윤', '보라', '수아', '태오', '다인'] };
+  // 화면 크기에 맞는 구도. 가로 화면에는 거리 전체(폭 1680)를, 세로 화면에는 은행을 가운데 크게 담는다. 땅은 언제나 위에서 70% 자리에 온다
+  function titleView(sw, sh) {
+    const a = sw / sh, w = a >= 1 ? Math.max(1680, 800 * a) : 800 * a, h = w / a;
+    return [TITLE.mid - w / 2, TITLE.y - h * 0.7, w, h].map(v => v.toFixed(1)).join(' ');
+  }
+  function bank() { // 폭 250, 바닥이 y=0
+    const wall = '#efe3c8', stone = '#cbb78f', dark = '#5b4a33';
+    let g = '<ellipse cx="125" cy="4" rx="150" ry="9" fill="#000" opacity=".14"/>';
+    g += rect(8, -186, 234, 186, wall) + '<path d="M-10 -196L125 -268L260 -196Z" fill="' + stone + '" stroke="' + dark + '" stroke-width="4" stroke-linejoin="round"/>' + rect(-10, -198, 270, 14, stone, `stroke="${dark}" stroke-width="3"`);
+    g += '<circle cx="125" cy="-222" r="19" fill="#ffd45e" stroke="#a8772a" stroke-width="4"/>' + text(125, -214, '₩', 23, '#8a5a14', 'font-weight="800"');
+    g += rect(62, -180, 126, 32, dark, 'rx="5"') + text(125, -157, '은행', 22, '#fff', 'font-weight="800"');
+    for (const x of [58, 164]) g += rect(x, -132, 28, 72, '#cfe3ea', `stroke="${dark}" stroke-width="3"`) + rect(x + 13, -132, 2, 72, dark);
+    for (const x of [18, 208]) g += rect(x, -176, 24, 164, '#fbf3df', `stroke="${stone}" stroke-width="3"`) + rect(x - 4, -182, 32, 9, stone) + rect(x - 4, -16, 32, 8, stone);
+    g += rect(98, -118, 54, 118, dark, 'rx="4"') + rect(104, -110, 19, 102, '#7a5232') + rect(127, -110, 19, 102, '#7a5232') + '<circle cx="119" cy="-56" r="3" fill="#ffd45e"/><circle cx="131" cy="-56" r="3" fill="#ffd45e"/>';
+    return g + rect(-4, -8, 258, 10, stone) + rect(-16, 0, 282, 8, '#b9a47b');
+  }
+  function title(s) {
+    const { x: x0, top, w, h, y, shops, walkers } = TITLE, cloud = (x, cy, k) => at(x, cy, k, '<path d="M0 30 q-22 0 -20 -16 q2 -14 18 -12 q8 -18 28 -12 q18 -10 28 6 q22 -4 22 16 q0 18 -20 18z" fill="#fff" opacity=".92"/>');
+    let g = '<defs><linearGradient id="dawn" gradientUnits="userSpaceOnUse" x1="0" y1="-120" x2="0" y2="620"><stop offset="0" stop-color="#6fbfe6"/><stop offset=".75" stop-color="#e6f5ee"/></linearGradient></defs>' + rect(x0, top, w, y - top, 'url(#dawn)');
+    g += '<g class="sun"><circle cx="1400" cy="60" r="80" fill="#fff3bd" opacity=".55"/><circle cx="1400" cy="60" r="52" fill="#ffe07a"/></g>';
+    g += `<g class="drift">${cloud(330, 120, 1.7)}${cloud(760, 60, 1.2)}${cloud(1060, 250, 1.5)}${cloud(1500, 190, 1.6)}${cloud(500, 270, 1.1)}${cloud(120, -20, 1.5)}${cloud(760, -230, 1.6)}${cloud(1240, -330, 1.3)}${cloud(260, -380, 1.4)}</g>`;
+    g += `<path d="M${x0} 470H0Q220 330 460 430T900 400T1330 420T1660 370H${x0 + w}V600H${x0}Z" fill="#b4d8a4"/><path d="M${x0} 510H0Q300 420 620 490T1220 470T1660 460H${x0 + w}V600H${x0}Z" fill="#8fbf83"/>`;
+    g += rect(x0, y - 16, w, 60, '#a9cf86') + rect(x0, y, w, 48, '#d9d0c2') + rect(x0, y + 48, w, 6, '#b8ad9b') + rect(x0, y + 54, w, h + top - y - 54, '#5d6166') + Array.from({ length: 34 }, (_, i) => rect(x0 + 10 + i * 92, y + 86, 46, 6, '#e9e4d6')).join('');
+    g += tree(60, y + 2, 1.5, 4) + tree(176, y + 2, 1.15, 4);
+    // 빵집 굴뚝과 연기는 지붕 뒤에 둔다
+    g += at(605, y - 232, 1, [0, 1, 2].map(i => `<circle class="smoke" style="animation-delay:${-i * 1.6}s" cx="12" cy="-6" r="12" fill="#fff"/>`).join('') + rect(0, 0, 24, 60, '#a8662f') + rect(-4, -4, 32, 9, '#7d4a20'));
+    g += shops.map(([id, x]) => at(x, y, 1, front(s, S.shopOf(s, id)))).join('') + at(705, y, 1, bank());
+    g += at(880, y - 88, 0.86, `<g class="bob">${person('banker')}</g>`);
+    // 밤: 창문 자리만 뚫린 어둠을 덮고, 창문마다 따로 덮은 어둠을 하나씩 걷는다. 그래서 불이 켜지면 가게 안이 그대로 보인다
+    const pane = [...shops.map(([, x]) => [[x + 14, y - 104, 124, 76]]), [[763, y - 132, 28, 72], [869, y - 132, 28, 72]]], box = ([px, py, pw, ph]) => `M${px} ${py}h${pw}v${ph}h-${pw}z`;
+    g += `<defs><radialGradient id="glow"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient></defs><g class="night"><path d="M${x0} ${top}h${w}v${h}h-${w}z${pane.flat().map(box).join('')}" fill="#101b45" fill-rule="evenodd" opacity=".8"/>`;
+    g += `<path transform="translate(-190 -50)" d="M478 97a34 34 0 1 0 26 44a28 28 0 1 1 -26 -44z" fill="#fdf3cf"/>${Array.from({ length: 130 }, (_, i) => `<circle cx="${x0 + (i * 283) % w}" cy="${(i * 97) % 930 - 600}" r="${1.5 + i % 3 * 0.7}" fill="#fff" opacity="${0.5 + i % 4 * 0.15}"/>`).join('')}`;
+    g += [1, 0, 2, 3, 4, 5].map((k, n) => { const wait = `style="animation-delay:${(0.4 + n * 0.38).toFixed(2)}s"`, d = pane[k].map(box).join(''), cx = k === 5 ? 830 : shops[k][1] + 76;
+      return `<g class="shade" ${wait}><path d="${d}" fill="#101b45" opacity=".8"/></g><g class="lamp" ${wait}><path d="${d}" fill="#ffc861" opacity="${k === 5 ? 0.6 : 0.16}"/><ellipse cx="${cx}" cy="${y - 62}" rx="150" ry="105" fill="url(#glow)"/></g>`; }).join('') + '</g>';
+    // 거리를 지나는 주민: 반은 오른쪽으로, 반은 왼쪽으로
+    g += `<g class="walkers">${walkers.map((name, i) => `<g class="walk${i % 2 ? ' back' : ''}" style="animation-duration:${66 + i * 5}s;animation-delay:${-(i * 21 + 9)}s;--rest:${60 + i * 212}px">${at(0, y - 42 + i % 3 * 5, 0.68, `<g class="stride" style="animation-delay:${-i * 0.17}s">${person(name)}</g>`)}</g>`).join('')}</g>`;
+    return `<svg viewBox="0 0 1660 800" preserveAspectRatio="xMidYMid slice">${g}</svg>`;
+  }
+
   // ---- 책상 위 물건 ----
   function safe(s) {
     const n = Math.max(0, Math.min(15, Math.round(s.vault / 1000))), low = s.vault < 3000;
@@ -137,9 +181,9 @@
       + Array.from({ length: n }, (_, k) => { const c = k % 5, r = Math.floor(k / 5); return `<g transform="translate(${22 + c * 32} ${84 - r * 28})">${rect(0, 0, 28, 22, '#6fae74', 'rx="2" stroke="#3f7a56"')}${rect(10, 0, 8, 22, '#f0e3b2')}</g>`; }).join('')
       + (n ? '' : text(100, 68, '비었음', 18, '#ff9a86', 'font-weight="700"')) + '</svg>';
   }
-  function dial(v, min, max) {
+  function dial(v, min, max, range) { // range: 지금 고를 수 있는 구간
     const a = t => Math.PI * (1 - (t - min) / (max - min)), pt = (t, r) => `${(70 + r * Math.cos(a(t))).toFixed(1)} ${(70 - r * Math.sin(a(t))).toFixed(1)}`;
-    let g = `<path d="M10 70 A60 60 0 0 1 130 70Z" fill="#f8f1df" stroke="#6b4423" stroke-width="5"/>`;
+    let g = `<path d="M10 70 A60 60 0 0 1 130 70Z" fill="#f8f1df" stroke="#6b4423" stroke-width="5"/>` + (range ? `<path d="M${pt(range[0], 50)}A50 50 0 0 1 ${pt(range[1], 50)}" stroke="#8cc084" stroke-width="9" fill="none"/>` : '');
     for (let t = min; t <= max; t++) g += `<path d="M${pt(t, 54)}L${pt(t, 46)}" stroke="#6b4423" stroke-width="2"/>` + ((t - min) % 2 === 0 ? `<text x="${pt(t, 37).split(' ')[0]}" y="${+pt(t, 37).split(' ')[1] + (t === min || t === max ? -4 : 4)}" font-size="11" text-anchor="middle" fill="#6b4423">${t}</text>` : '');
     return `<svg viewBox="4 4 132 74" aria-hidden="true">${g}<path d="M70 70L${pt(v, 50)}" stroke="#c9422e" stroke-width="4" stroke-linecap="round"/><circle cx="70" cy="70" r="7" fill="#6b4423"/></svg>`;
   }
@@ -153,5 +197,5 @@
     ltv: '<path d="M6 34V18l9 -8 9 8v16z" fill="#b1c1cc" stroke="#3e566f"/><circle cx="27" cy="25" r="9" fill="none" stroke="#c9422e" stroke-width="3"/><path d="M21 31l12 -12" stroke="#c9422e" stroke-width="3"/>',
   };
   const icon = id => `<svg viewBox="0 0 40 40" aria-hidden="true">${ICON[id]}</svg>`;
-  root.Art = { street, portrait, safe, dial, icon };
+  root.Art = { street, title, titleView, portrait, safe, dial, icon };
 })(window);

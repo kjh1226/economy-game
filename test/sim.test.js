@@ -106,6 +106,11 @@ test('같은 금리로 다시 돌리면 진짜 마을과 똑같다', () => { for
 test('상반기 점검은 바꾼 금리를 달마다 적고, 안 바꿨으면 1%p 올린 마을과 견준다', () => { const go = f => { const s = S.newTown(8); S.startYear(s, 'easy', ['price']); const snap = S.clone(s); while (s.month < 6) { f(s); S.step(s); mixed(s); } return Plan.review(s, snap); };
   const a = go(s => { if (s.month === 2) s.loanRate = 8; }), b = go(() => {}); clean(a); clean(b); assert.deepEqual(a.moves, [{ m: 2, from: 5, to: 8 }]); assert.equal(a.other, 5); assert.ok(!b.moved && b.other === 6 && b.rows); });
 
+test('대출금리는 달이 시작할 때의 금리에서 1%p까지만 움직이고, 그 안에서는 되돌릴 수 있다', () => { const s = S.newTown(1); S.startYear(s, 'easy', ['price']); assert.deepEqual(S.loanRange(s), [4, 6]);
+  assert.equal(S.setLoan(s, 9), false); assert.equal(s.loanRate, 6); assert.ok(S.setLoan(s, 4)); assert.ok(S.setLoan(s, 6)); assert.deepEqual(S.loanRange(s), [4, 6]); // 여러 번 돌려도 한도는 그대로
+  while (s.month === 1) S.step(s); assert.deepEqual(S.loanRange(s), [5, 7]); s.monthRate = s.loanRate = 12; assert.deepEqual(S.loanRange(s), [11, 12]); });
+test('빵이 모자란다는 말은 예상에서 빵집이 직원을 내보낼 때만 한다', () => { for (let i = 0; i < 20; i++) { const s = S.newTown(i); S.startYear(s, 'hard', ['price']); assert.equal(Plan.forecast(s).short, false); assert.equal(S.strained(s), false); s.loanRate = 11; assert.equal(Plan.forecast(s).short, true); assert.equal(S.strained(s), true); } });
+
 // ---- 이유를 바르게 말하는가 ----
 const paper = require('../js/paper.js'), ALL3 = ['jobs', 'price', 'bank'], begin = (seed, diff, slots, rank) => { const s = S.newTown(seed); s.rank = rank || 1; S.startYear(s, diff, ALL3, slots || []); return s; };
 test('점검의 비교 마을도 같은 대출을 해준다: 못 해준 것은 센다', () => { let lent = 0, gone = 0, skip = 0; for (let i = 0; i < 80; i++) for (const r of [3, 5, 7]) { const s = begin(i * 7919 + 13, 'normal'), snap = S.clone(s); while (s.month < 6 && !s.dead) { if (s.month > 1) s.loanRate = r; S.step(s); if (!s.dead) mixed(s); }

@@ -1,4 +1,4 @@
-# 마을 은행장
+# 은행장 키우기
 
 작은 마을에 하나뿐인 은행을 맡아 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하는 웹 게임입니다. 경제 용어를 외우지 않고, 내 결정이 거리를 어떻게 바꾸는지 보면서 익힙니다.
 
@@ -65,6 +65,9 @@ node test/balance.js
 | `js/plan.js` | 연말 예상과 6월 점검 |
 | `js/talk.js`, `js/paper.js` | 주민의 말, 무너진 이유, 연말 신문 |
 | `js/art.js`, `js/ui.js` | 코드로 그린 거리, 화면과 자동 저장 |
+| `js/logo.js` | 시작 화면 로고 |
 | `test/` | 규칙 테스트와 자동 플레이 균형 측정 |
 
 규칙은 [설계 문서](docs/design/v2-design.md)에 정리했습니다. 실제 경제를 단순하게 줄인 게임이며, 투자 조언이 아닙니다.
+
+로고 글자 모양은 우아한형제들의 [주아](https://fonts.google.com/specimen/Jua) 폰트에서 가져왔습니다([SIL Open Font License 1.1](licenses/Jua-OFL.txt)).
