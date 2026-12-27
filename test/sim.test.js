@@ -89,3 +89,9 @@ test('수레는 접기 한 달 전에 경고하고, 나아지면 버틴다', () 
   assert.equal(c.resLoans.length, 1); assert.equal(c.resLoans[0].warn, false);
 });
 test('올해 빌려준 금액을 세고, 되감으면 그만큼 되돌아간다', () => { const s = S.newTown(1); S.startYear(s, 'easy', ['jobs']); const c = S.clone(s); while (!s.cards.length) S.step(s); const a = s.cards[0].amount; S.answer(s, s.cards[0].id, 'full'); assert.equal(s.lentSum - c.lentSum, a); });
+
+// ---- 주민 대화와 무너진 이유 ----
+const Talk = require('../js/talk.js'), clean = x => assert.ok(!/undefined|NaN|Infinity|null/.test(JSON.stringify(x)), JSON.stringify(x));
+test('모든 주민이 언제나 할 말이 있고, 만족한 주민 수가 맞는다', () => { for (let i = 0; i < 40; i++) run(i, 'hard', s => { if (s.week === 2) for (const r of s.residents) for (let k = 0; k < 4; k++) { const v = Talk.talk(s, r.name, k); clean(v); assert.ok(v.say && v.hint); } assert.ok(Talk.mood(s) <= s.residents.length); i % 2 ? yes(s) : mixed(s); }, 4); });
+test('금고의 흐름을 모두 더하면 지금 금고와 같다', () => { let n = 0; for (let i = 0; i < 80; i++) { const s = run(i, 'hard', yes); if (!s.dead) continue; n++; const [a] = Talk.autopsy(s, S.judge(s)); clean(a); assert.ok(Math.abs(a.flows.reduce((x, [, v]) => x + v, 0) - s.vault) < 200); } assert.ok(n); });
+test('못 지킨 공약마다 이유와 개념과 방법이 있다', () => { for (let i = 0; i < 80; i++) for (const f of [yes, mixed, null]) { const s = run(i, 'hard', f), j = S.judge(s), a = Talk.autopsy(s, j); a.forEach(x => { clean(x); assert.ok(x.why && x.tips.length && S.TERMS[x.term]); }); assert.equal(a.length > 0, s.dead || !j.worked || j.kept < 3); } });

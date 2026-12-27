@@ -137,6 +137,7 @@
   const monthlyIn = s => allLoans(s).reduce((a, l) => a + l.p * rateOf(s, l, s.loanRate) / 1200, 0);
   const monthlyOut = s => s.deposits * (s.depRate + (fx(s, 'special') ? T.specialCost : 0)) / 1200 + s.bond * 6 / 1200;
 
+  const tally = (s, k, v) => { s.book = s.book || {}; s.book[k] = (s.book[k] || 0) + v; }; // 올해 금고의 큰 흐름: 무너진 이유를 알려줄 때 쓴다
   function news(s, text, kind) { s.news.push({ y: s.year, m: s.month, text, kind: kind || 'info' }); if (s.news.length > 150) s.news.shift(); }
   function term(s, key) {
     if (s.terms.includes(key)) return;
@@ -185,12 +186,12 @@
     if (seed !== undefined) s.seed = seed;
     const d = DIFF[difficulty], ids = Object.keys(EVENTS), o = outlook(s);
     s.difficulty = difficulty; s.pledges = pledges.slice(); s.slots = (slots || []).slice(0, 3); s.used = []; s.fx = {};
-    s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0;
+    s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0; s.book = {};
     for (const x of s.shops) if (!x.open) { // 빈 점포에는 새 주인이 들어온다
       Object.assign(x, { open: true, staff: 0, slots: 1, extra: 0, cash: 300, loans: [], shadow: 0, pending: [], missed: false, profit: 0, lastRatio: undefined });
       x.why.staff = '새 주인이 가게를 열었어요.'; news(s, `${x.name} 자리에 새 주인이 들어왔어요.`, 'good');
     }
-    s.base = { price: bakery(s).price, equity: equity(s) };
+    s.base = { price: bakery(s).price, equity: equity(s), vault: s.vault };
     for (let i = ids.length - 1; i > 0; i--) { // 같은 해에 같은 이벤트는 한 번만
       const j = Math.floor(rand(s.seed, 900 + s.year, i) * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
     }
@@ -409,7 +410,7 @@
   }
   function close(s, x, why) {
     const d = debt(x), back = x.loans.reduce((a, l) => a + l.p * (fx(s, 'guarantee') && l.kind !== 'spec' ? T.secured : l.rec), 0);
-    x.open = false; x.loans = []; x.staff = 0; x.pending = []; x.shadow = 0; s.vault += back;
+    x.open = false; x.loans = []; x.staff = 0; x.pending = []; x.shadow = 0; s.vault += back; tally(s, 'loss', d - back);
     for (const r of s.residents) if (r.job === x.id) { r.job = null; r.idle = 0; }
     s.cards = s.cards.filter(c => c.shop !== x.id);
     x.why.staff = `${why} 문을 닫았어요.`;
@@ -484,10 +485,10 @@
       }
       for (const l of s.resLoans) got += l.p * rateOf(s, l) / 1200;
       const paid = s.deposits * (avgDep(s) + (fx(s, 'special') ? T.specialCost : 0)) / 1200 + s.bond * 6 / 1200;
-      s.vault += got - paid - T.bankCost;
+      s.vault += got - paid - T.bankCost; tally(s, 'net', got - paid - T.bankCost);
       s.lastInterest = { got, paid };
       if (paid > got) term(s, 'reverse');
-      if (s.bond && abs(s) >= s.bondFrom) { const q = Math.min(500, s.bond); s.bond -= q; s.vault -= q; }
+      if (s.bond && abs(s) >= s.bondFrom) { const q = Math.min(500, s.bond); s.bond -= q; s.vault -= q; tally(s, 'bond', q); }
       if (s.year === 1 && s.month === 2) term(s, 'loan');
       for (const x of s.shops) for (const l of x.loans.slice()) if (l.due === abs(s)) {
         if (x.cash - 300 >= l.p) { x.loans.splice(x.loans.indexOf(l), 1); x.cash -= l.p; s.vault += l.p; news(s, `${josa(x.name, '이', '가')} 모아둔 돈으로 빚 ${money(l.p)}을 다 갚았어요!`, 'good'); }
@@ -518,7 +519,7 @@
         const { bad } = stall(s, l);
         if (!bad) { if (l.warn) { l.warn = false; news(s, `${r.name}의 수레가 고비를 넘겼어요.`, 'good'); } continue; }
         if (!l.warn) { l.warn = true; news(s, `${r.name}의 수레가 ${bad} 힘들어해요. 다음 달에도 이대로면 장사를 접어야 해요.`, 'warn'); continue; }
-        r.job = null; r.idle = 0; s.resLoans.splice(s.resLoans.indexOf(l), 1); const back = l.p * (fx(s, 'guarantee') ? T.secured : l.rec); s.vault += back;
+        r.job = null; r.idle = 0; s.resLoans.splice(s.resLoans.indexOf(l), 1); const back = l.p * (fx(s, 'guarantee') ? T.secured : l.rec); s.vault += back; tally(s, 'loss', l.p - back);
         s.cards = s.cards.filter(c => !(c.kind === 'maturity' && c.who === l.who));
         news(s, `${r.name}의 수레가 ${bad} 장사를 접었어요. 빌려준 ${money(l.p)} 중 ${money(back)}만 돌려받았어요.`, 'close'); term(s, 'default');
       }
@@ -560,7 +561,7 @@
       const rival = active(s, 'rival') ? 2 : 0, dry = active(s, 'squeeze');
       const target = s.depBase * clamp(1 + 0.25 * (avgDep(s) - depRef(s) - rival), 0.3, 2) * (dry ? 0.7 : 1) * (fx(s, 'special') ? 1.3 : 1);
       const flow = (target - s.deposits) * 0.15;
-      s.deposits += flow; s.vault += flow; s.flow = flow;
+      s.deposits += flow; s.vault += flow; s.flow = flow; tally(s, 'dep', flow);
       if (Math.abs(flow) > 400) news(s, flow < 0 ? `예금 ${money(-flow)}이 빠져나갔어요. ${dry ? '돈줄이 말라 모두 현금을 찾아요.' : rival ? '옆 마을 은행이 이자를 더 주기 때문이에요.' : '예금금리가 낮아서예요.'}` : `예금 ${money(flow)}이 들어왔어요.`, flow < 0 ? 'bad' : 'good');
       if (s.rank >= 3) bubble(s);
       if (!s.depUnlocked && s.vault < 5000) unlockDeposit(s);
@@ -577,7 +578,7 @@
     s.premium = clamp(s.premium * (1 + g), 0.8, 2); s.peak = Math.max(s.peak * 0.995, s.premium);
     if (s.premium > 1.15) term(s, 'bubble');
     for (const x of s.shops) for (const l of x.loans.slice()) if (l.kind === 'spec' && s.premium < l.level * 0.87) {
-      x.loans.splice(x.loans.indexOf(l), 1); s.vault += l.p * l.rec;
+      x.loans.splice(x.loans.indexOf(l), 1); s.vault += l.p * l.rec; tally(s, 'loss', l.p * (1 - l.rec));
       s.cards = s.cards.filter(c => !(c.kind === 'maturity' && c.shop === x.id && c.due === l.due));
       news(s, `권리금이 꺼져 ${x.name}의 투기 대출이 부실해졌어요. ${money(l.p)} 중 ${money(l.p * l.rec)}만 돌려받았어요.`, 'close');
       term(s, 'default'); fire(s, x, '권리금 투자로 큰 손해를 봐서'); x.slots = Math.min(x.slots, x.staff);
