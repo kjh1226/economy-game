@@ -134,7 +134,12 @@
   }
 
   // ---- 시작 화면: 밤에서 아침이 되는 마을. 움직임은 style.css의 .title 아래에 있다 ----
-  const TITLE = { w: 1660, h: 800, y: 560, shops: [['flower', 239], ['bakery', 465], ['diner', 995], ['tools', 1221], ['clothes', 1447]], walkers: ['민수', '하늘', '유나', '도윤', '보라', '수아'] };
+  const TITLE = { x: -700, w: 3060, top: -700, h: 2000, y: 560, mid: 830, shops: [['flower', 239], ['bakery', 465], ['diner', 995], ['tools', 1221], ['clothes', 1447]], walkers: ['민수', '하늘', '유나', '도윤', '보라', '수아', '태오', '다인'] };
+  // 화면 크기에 맞는 구도. 가로 화면에는 거리 전체(폭 1680)를, 세로 화면에는 은행을 가운데 크게 담는다. 땅은 언제나 위에서 70% 자리에 온다
+  function titleView(sw, sh) {
+    const a = sw / sh, w = a >= 1 ? Math.max(1680, 800 * a) : 800 * a, h = w / a;
+    return [TITLE.mid - w / 2, TITLE.y - h * 0.7, w, h].map(v => v.toFixed(1)).join(' ');
+  }
   function bank() { // 폭 250, 바닥이 y=0
     const wall = '#efe3c8', stone = '#cbb78f', dark = '#5b4a33';
     let g = '<ellipse cx="125" cy="4" rx="150" ry="9" fill="#000" opacity=".14"/>';
@@ -147,24 +152,26 @@
     return g + rect(-4, -8, 258, 10, stone) + rect(-16, 0, 282, 8, '#b9a47b');
   }
   function title(s) {
-    const { w, h, y, shops, walkers } = TITLE, cloud = (x, cy, k) => at(x, cy, k, '<path d="M0 30 q-22 0 -20 -16 q2 -14 18 -12 q8 -18 28 -12 q18 -10 28 6 q22 -4 22 16 q0 18 -20 18z" fill="#fff" opacity=".92"/>');
-    let g = '<defs><linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fbfe6"/><stop offset=".75" stop-color="#e6f5ee"/></linearGradient></defs>' + rect(0, 0, w, h, 'url(#dawn)');
-    g += '<g class="sun"><circle cx="1320" cy="200" r="74" fill="#fff3bd" opacity=".55"/><circle cx="1320" cy="200" r="48" fill="#ffe07a"/></g>';
-    g += `<g class="drift">${cloud(330, 120, 1.7)}${cloud(760, 60, 1.2)}${cloud(1060, 250, 1.5)}${cloud(1440, 80, 1.6)}${cloud(500, 270, 1.1)}</g>`;
-    g += `<path d="M0 470 Q220 330 460 430 T900 400 T1330 420 T${w} 370 V600 H0Z" fill="#b4d8a4"/><path d="M0 510 Q300 420 620 490 T1220 470 T${w} 460 V600 H0Z" fill="#8fbf83"/>`;
-    g += rect(0, y - 16, w, 60, '#a9cf86') + rect(0, y, w, 48, '#d9d0c2') + rect(0, y + 48, w, 6, '#b8ad9b') + rect(0, y + 54, w, h - y - 54, '#5d6166') + Array.from({ length: 19 }, (_, i) => rect(10 + i * 92, y + 86, 46, 6, '#e9e4d6')).join('');
+    const { x: x0, top, w, h, y, shops, walkers } = TITLE, cloud = (x, cy, k) => at(x, cy, k, '<path d="M0 30 q-22 0 -20 -16 q2 -14 18 -12 q8 -18 28 -12 q18 -10 28 6 q22 -4 22 16 q0 18 -20 18z" fill="#fff" opacity=".92"/>');
+    let g = '<defs><linearGradient id="dawn" gradientUnits="userSpaceOnUse" x1="0" y1="-120" x2="0" y2="620"><stop offset="0" stop-color="#6fbfe6"/><stop offset=".75" stop-color="#e6f5ee"/></linearGradient></defs>' + rect(x0, top, w, y - top, 'url(#dawn)');
+    g += '<g class="sun"><circle cx="1400" cy="60" r="80" fill="#fff3bd" opacity=".55"/><circle cx="1400" cy="60" r="52" fill="#ffe07a"/></g>';
+    g += `<g class="drift">${cloud(330, 120, 1.7)}${cloud(760, 60, 1.2)}${cloud(1060, 250, 1.5)}${cloud(1500, 190, 1.6)}${cloud(500, 270, 1.1)}${cloud(120, -20, 1.5)}${cloud(760, -230, 1.6)}${cloud(1240, -330, 1.3)}${cloud(260, -380, 1.4)}</g>`;
+    g += `<path d="M${x0} 470H0Q220 330 460 430T900 400T1330 420T1660 370H${x0 + w}V600H${x0}Z" fill="#b4d8a4"/><path d="M${x0} 510H0Q300 420 620 490T1220 470T1660 460H${x0 + w}V600H${x0}Z" fill="#8fbf83"/>`;
+    g += rect(x0, y - 16, w, 60, '#a9cf86') + rect(x0, y, w, 48, '#d9d0c2') + rect(x0, y + 48, w, 6, '#b8ad9b') + rect(x0, y + 54, w, h + top - y - 54, '#5d6166') + Array.from({ length: 34 }, (_, i) => rect(x0 + 10 + i * 92, y + 86, 46, 6, '#e9e4d6')).join('');
     g += tree(60, y + 2, 1.5, 4) + tree(176, y + 2, 1.15, 4);
     // 빵집 굴뚝과 연기는 지붕 뒤에 둔다
     g += at(605, y - 232, 1, [0, 1, 2].map(i => `<circle class="smoke" style="animation-delay:${-i * 1.6}s" cx="12" cy="-6" r="12" fill="#fff"/>`).join('') + rect(0, 0, 24, 60, '#a8662f') + rect(-4, -4, 32, 9, '#7d4a20'));
     g += shops.map(([id, x]) => at(x, y, 1, front(s, S.shopOf(s, id)))).join('') + at(705, y, 1, bank());
     g += at(880, y - 88, 0.86, `<g class="bob">${person('banker')}</g>`);
-    // 밤: 어둠이 걷히기 전에 창문이 하나씩 켜진다
-    g += `<g class="night">${rect(0, 0, w, h, '#101b45', 'opacity=".8"')}<path d="M478 97a34 34 0 1 0 26 44a28 28 0 1 1 -26 -44z" fill="#fdf3cf"/>${Array.from({ length: 46 }, (_, i) => `<circle cx="${(i * 283) % w}" cy="${(i * 97) % 330}" r="${1.5 + i % 3 * 0.7}" fill="#fff" opacity="${0.5 + i % 4 * 0.15}"/>`).join('')}</g>`;
-    const lit = [...shops.map(([, x]) => rect(x + 16, y - 102, 120, 72, '#ffd27a')), [763, 869].map(x => rect(x, y - 132, 28, 72, '#ffd27a')).join('')];
-    g += [1, 0, 2, 3, 4, 5].map((k, n) => `<g class="lamp" style="animation-delay:${0.25 + n * 0.2}s">${lit[k]}</g>`).join('');
+    // 밤: 창문 자리만 뚫린 어둠을 덮고, 창문마다 따로 덮은 어둠을 하나씩 걷는다. 그래서 불이 켜지면 가게 안이 그대로 보인다
+    const pane = [...shops.map(([, x]) => [[x + 14, y - 104, 124, 76]]), [[763, y - 132, 28, 72], [869, y - 132, 28, 72]]], box = ([px, py, pw, ph]) => `M${px} ${py}h${pw}v${ph}h-${pw}z`;
+    g += `<defs><radialGradient id="glow"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient></defs><g class="night"><path d="M${x0} ${top}h${w}v${h}h-${w}z${pane.flat().map(box).join('')}" fill="#101b45" fill-rule="evenodd" opacity=".8"/>`;
+    g += `<path transform="translate(-190 -50)" d="M478 97a34 34 0 1 0 26 44a28 28 0 1 1 -26 -44z" fill="#fdf3cf"/>${Array.from({ length: 130 }, (_, i) => `<circle cx="${x0 + (i * 283) % w}" cy="${(i * 97) % 930 - 600}" r="${1.5 + i % 3 * 0.7}" fill="#fff" opacity="${0.5 + i % 4 * 0.15}"/>`).join('')}`;
+    g += [1, 0, 2, 3, 4, 5].map((k, n) => { const wait = `style="animation-delay:${(0.4 + n * 0.38).toFixed(2)}s"`, d = pane[k].map(box).join(''), cx = k === 5 ? 830 : shops[k][1] + 76;
+      return `<g class="shade" ${wait}><path d="${d}" fill="#101b45" opacity=".8"/></g><g class="lamp" ${wait}><path d="${d}" fill="#ffc861" opacity="${k === 5 ? 0.6 : 0.16}"/><ellipse cx="${cx}" cy="${y - 62}" rx="150" ry="105" fill="url(#glow)"/></g>`; }).join('') + '</g>';
     // 거리를 지나는 주민: 반은 오른쪽으로, 반은 왼쪽으로
-    g += `<g class="walkers">${walkers.map((name, i) => `<g class="walk${i % 2 ? ' back' : ''}" style="animation-duration:${52 + i * 7}s;animation-delay:${-(i * 23 + 9)}s;--rest:${130 + i * 270}px">${at(0, y - 42 + i % 3 * 5, 0.68, `<g class="stride" style="animation-delay:${-i * 0.17}s">${person(name)}</g>`)}</g>`).join('')}</g>`;
-    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice">${g}</svg>`;
+    g += `<g class="walkers">${walkers.map((name, i) => `<g class="walk${i % 2 ? ' back' : ''}" style="animation-duration:${66 + i * 5}s;animation-delay:${-(i * 21 + 9)}s;--rest:${60 + i * 212}px">${at(0, y - 42 + i % 3 * 5, 0.68, `<g class="stride" style="animation-delay:${-i * 0.17}s">${person(name)}</g>`)}</g>`).join('')}</g>`;
+    return `<svg viewBox="0 0 1660 800" preserveAspectRatio="xMidYMid slice">${g}</svg>`;
   }
 
   // ---- 책상 위 물건 ----
@@ -190,5 +197,5 @@
     ltv: '<path d="M6 34V18l9 -8 9 8v16z" fill="#b1c1cc" stroke="#3e566f"/><circle cx="27" cy="25" r="9" fill="none" stroke="#c9422e" stroke-width="3"/><path d="M21 31l12 -12" stroke="#c9422e" stroke-width="3"/>',
   };
   const icon = id => `<svg viewBox="0 0 40 40" aria-hidden="true">${ICON[id]}</svg>`;
-  root.Art = { street, title, portrait, safe, dial, icon };
+  root.Art = { street, title, titleView, portrait, safe, dial, icon };
 })(window);

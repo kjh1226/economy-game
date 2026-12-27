@@ -34,7 +34,7 @@
   function openDex() {
     const was = speed; speed = 0;
     dexBox.replaceChildren(h('div', { class: 'dexhead' }, h('h2', { id: 'dex-title' }, dexCount()), h('button', { onclick: () => dexBox.close() }, '닫기')),
-      h('p', { class: 'dim' }, '게임에서 직접 겪은 말만 열립니다.'),
+      h('p', { class: 'dim note' }, '게임에서 직접 겪은 말만 열립니다.'),
       h('dl', { class: 'dex' }, Object.entries(S.TERMS).map(([k, [n, d]]) => known.includes(k) ? h('div', {}, h('dt', {}, n), h('dd', {}, d)) : h('div', { class: 'locked' }, h('dt', {}, '아직 겪지 않음'), h('dd', {}, '？')))));
     dexBox.onclose = () => { speed = was; if (view === 'play') drawTop(); };
     dexBox.showModal();
@@ -61,7 +61,7 @@
   let opened = false; // 여는 장면은 처음 한 번만
   function openHelp() {
     dexBox.replaceChildren(h('div', { class: 'dexhead' }, h('h2', { id: 'dex-title' }, '게임 방법'), h('button', { onclick: () => dexBox.close() }, '닫기')),
-      h('p', {}, '작은 마을에 하나뿐인 은행을 맡았습니다. 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하세요. 내 결정이 거리의 모습을 바꿉니다.'),
+      h('div', { class: 'guide' }, svg('portrait', Art.portrait('banker')), h('p', {}, '작은 마을에 하나뿐인 은행을 맡았습니다. 금리를 정하고, 찾아온 손님에게 돈을 빌려줄지 결정하세요. 내 결정이 거리의 모습을 바꿉니다.')),
       h('ul', { class: 'help' }, h('li', {}, '금리의 효과는 몇 달 뒤에 나타납니다. 가게 앞 줄을 보고 미리 움직이세요.'), h('li', {}, '거리의 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.'), h('li', {}, '한 해는 약 6분입니다. 진행은 이 브라우저에 자동으로 저장됩니다.')));
     dexBox.onclose = null; dexBox.showModal();
   }
@@ -69,17 +69,19 @@
     view = 'title';
     const demo = S.newTown(5), d = saved(); demo.month = 4;
     let sure = !d; // 저장된 마을이 있으면 한 번 더 묻고 지운다
-    const fresh = h('button', { class: d ? null : 'main big', onclick: () => { if (!sure) { sure = true; fresh.textContent = '저장된 마을을 지우고 시작하기'; return; } s = S.newTown(newSeed()); setup(); } }, d ? '새 마을에서 시작' : '은행 맡기');
+    const fresh = h('button', { class: d ? null : 'main big', onclick: () => { if (!sure) { sure = true; fresh.textContent = '저장된 마을을 지우고 시작하기'; return; } s = S.newTown(newSeed()); setup(); } }, d ? '새 마을에서 시작' : '시작하기');
     const where = d && `${d.s.year}년 차 ${d.view === 'setup' ? '준비' : d.view === 'result' ? '결과' : d.s.month + '월'} · ${S.RANKS[d.s.rank].name}`;
     const town = svg('town', Art.title(demo)); town.inert = true; town.setAttribute('aria-hidden', 'true'); // 시작 화면의 마을은 보기만 한다
     const box = h('div', { class: 'title' }, town,
-      h('div', { class: 'board' }, h('h1', {}, '은행장 키우기'), h('p', {}, '작은 마을에 하나뿐인 은행을 맡아보세요')),
+      h('div', { class: 'board' }, h('h1', {}, svg('logo', window.logo()), h('span', { class: 'hidden' }, '은행장 키우기')), h('p', {}, '작은 마을에 하나뿐인 은행을 맡아보세요')),
       h('div', { class: 'menu' }, d ? h('button', { class: 'main big', onclick: () => resume(d) }, '이어하기', h('small', {}, where)) : fresh,
         h('div', { class: 'row' }, d && fresh, h('button', { onclick: openHelp }, '게임 방법'), h('button', { onclick: openDex }, dexCount()))));
     if (!opened && !calmMotion.matches) { // 누르거나 키를 치면 바로 아침이 된다
       const wake = e => { if (e && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); clearTimeout(timer); box.classList.remove('intro'); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); };
-      const timer = setTimeout(wake, 3600); box.classList.add('intro'); addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+      const timer = setTimeout(wake, 5200); box.classList.add('intro'); addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     }
+    const fit = () => { if (view !== 'title') { removeEventListener('resize', fit); return; } town.firstChild.setAttribute('viewBox', Art.titleView(innerWidth, innerHeight)); };
+    addEventListener('resize', fit); fit();
     opened = true; show(box);
   }
 
