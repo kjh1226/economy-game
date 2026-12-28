@@ -112,7 +112,7 @@
         h('fieldset', { class: 'wide' }, h('legend', {}, `책상에 올릴 정책 (${slots.length}/3)`), h('p', { class: 'dim' }, '올해 원하는 때에 한 번씩 쓸 수 있습니다. 전망을 보고 고르세요.'),
           h('div', { class: 'policies' }, list.map(id => { const P = S.POLICIES[id], on = slots.includes(id);
             return h('button', { class: 'policy', id: 'c-' + id, 'aria-pressed': String(on), disabled: !on && slots.length >= 3, onclick: () => { slots = on ? slots.filter(x => x !== id) : [...slots, id]; draw('c-' + id); } },
-              svg('icon', Art.icon(id)), h('b', {}, P.name), h('span', {}, P.good), h('span', { class: 'cost' }, P.cost)); }))),
+              svg('icon', Art.icon(id)), h('b', {}, P.name), h('span', {}, S.policyInfo(s, id).good), h('span', { class: 'cost' }, S.policyInfo(s, id).cost)); }))),
         h('div', { class: 'row wide' }, h('button', { class: 'main big', disabled: !!err, onclick: () => begin(diff, picked, slots) }, '1년 시작'), err && h('span', { role: 'status' }, err)));
       if (focusId) document.getElementById(focusId)?.focus();
     }
@@ -144,12 +144,12 @@
   const el = {};
   function play() {
     view = 'play'; closing = null; msg = ''; stamping = false; openSlot = null;
-    for (const k of ['top', 'sign', 'scene', 'reason', 'desk', 'policy', 'money', 'pledges', 'cards', 'slots', 'ghost', 'news', 'rewind', 'close']) el[k] = h('div', { id: k });
+    for (const k of ['top', 'sign', 'scene', 'reason', 'desk', 'policy', 'money', 'pledges', 'due', 'cards', 'slots', 'ghost', 'news', 'rewind', 'close']) el[k] = h('div', { id: k });
     el.scene.className = 'scene'; el.scene.tabIndex = 0; el.cards.setAttribute('aria-live', 'polite'); el.reason.setAttribute('role', 'status');
     const hit = e => { const g = e.target.closest('[data-shop]'); if (!g || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); const again = reason && reason.shop === g.dataset.shop && reason.k === g.dataset.k; reason = { shop: g.dataset.shop, k: g.dataset.k, turn: again ? (reason.turn || 0) + 1 : 0 }; drawReason(); };
     el.scene.addEventListener('click', hit); el.scene.addEventListener('keydown', hit);
     buildTop(); buildPolicy(); el.state.className = 'state';
-    el.desk.append(h('div', { class: 'side' }, el.policy), h('div', { class: 'mid' }, el.cards), h('div', { class: 'side' }, el.slots, el.pledges)); // 자주 보는 것은 위에, 금고 장부와 되감기는 아래에
+    el.desk.append(h('div', { class: 'side' }, el.policy), h('div', { class: 'mid' }, el.cards), h('div', { class: 'side' }, el.slots, el.pledges, el.due)); // 자주 보는 것은 위에, 금고 장부와 되감기는 아래에
     show(el.top, h('div', { class: 'stage' }, el.scene, el.sign, el.state), h('div', { class: 'under' }, el.reason, el.news), el.desk, h('div', { class: 'drawer' }, el.money, h('div', { class: 'stack' }, el.rewind, el.ghost)), el.close);
     draw(); save();
   }
@@ -179,7 +179,7 @@
       const val = () => s[key] - off(), show = () => val().toFixed(1) + (add ? '%p' : '%'), turn = () => Art.dial(val(), min, max, loan ? S.loanRange(s).map(v => v - off()) : null), out = h('b', {}, show()), face = svg('dial', turn()), note = h('p', { class: 'dim' }, hint);
       if (loan) { el.loanHint = note; el.turnLoan = () => { face.innerHTML = turn(); }; }
       return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
-        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(val()), onchange: save, oninput: e => { const v = +e.target.value, free = loan ? S.setLoan(s, v + off()) : (s[key] = v, true); if (!free) e.target.value = String(val()); out.textContent = show(); drawBase(); face.innerHTML = turn(); drawMoney(); drawForecast(!free); if (reviewing()) drawReview(); else if (add && !noticing()) drawCards(); } }), under, note);
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(val()), onchange: save, oninput: e => { const v = +e.target.value, free = loan ? S.setLoan(s, v + off()) : (s[key] = v, true); if (!free) e.target.value = String(val()); out.textContent = show(); drawBase(); face.innerHTML = turn(); drawMoney(); drawForecast(!free); if (reviewing()) drawReview(); else if (loan && !noticing()) drawCards(); } }), under, note); // 창구에 적힌 금리도 다이얼을 따라간다
     };
     el.policyShown = policyKey(); el.policy.className = 'paperbox';
     el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
@@ -256,6 +256,11 @@
     drawBase();
   }
   const shakenText = () => { const l = s.shaken || [], last = l[l.length - 1]; return l.length ? `${last.m}월 ${last.shop} ${last.what}` + (l.length > 1 ? ` 등 ${l.length}번` : '') : '흔들린 가게 없음'; };
+  function drawDue() { // 만기 일정: 언제 어떤 돈이 돌아올 수 있는지
+    const all = S.nextDue(s), list = all.slice(0, 4), when = d => { const y = Math.floor((d.at - 1) / 12) + 1, m = (d.at - 1) % 12 + 1; return y === s.year ? `${m}월` : y === s.year + 1 ? `내년 ${m}월` : `${y}년 ${m}월`; };
+    el.due.className = 'paperbox'; el.due.hidden = !list.length;
+    el.due.replaceChildren(h('h2', {}, '돌아올 돈'), h('dl', { class: 'nums' }, list.map(d => [h('dt', {}, `${when(d)} ${d.who}`), h('dd', {}, S.money(d.p))])), h('p', { class: 'dim' }, '만기에 "모두 돌려받기"를 고르면 금고로 들어옵니다.' + (all.length > list.length ? ` 그 뒤로 ${all.length - list.length}건 더 있습니다.` : '')));
+  }
   function drawPledges() {
     const m = S.metrics(s), now = { steady: shakenText(), jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}` };
     const line = (ok, name, rule, cur) => h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), name, h('div', { class: 'dim' }, rule), h('div', {}, cur));
@@ -267,7 +272,7 @@
     const f = el.slots.contains(document.activeElement) ? document.activeElement.id : null;
     el.slots.className = 'slots';
     el.slots.replaceChildren(h('h2', {}, '정책 카드'), h('div', { class: 'slotrow' }, s.slots.map(id => {
-      const P = S.POLICIES[id], used = s.used.includes(id), left = (s.fx[id] || 0) - S.abs(s), why = used ? null : S.policyBlock(s, id), on = openSlot === id;
+      const P = S.policyInfo(s, id), used = s.used.includes(id), left = (s.fx[id] || 0) - S.abs(s), why = used ? null : S.policyBlock(s, id), on = openSlot === id;
       const state = used ? (left > 0 ? `발동 중, ${left}개월 남음` : '올해는 썼습니다') : why ? '지금은 못 씀' : '쓸 수 있음';
       return h('div', { class: 'slot' + (used ? ' used' : '') }, h('button', { class: 'slothead', id: 's-' + id, 'aria-expanded': String(on), onclick: () => { openSlot = on ? null : id; drawSlots(); } }, svg('icon', Art.icon(id)), h('b', {}, P.name), h('span', { class: 'dim' }, state)),
         on && h('div', { class: 'slotbody' }, h('p', {}, P.good), h('p', { class: 'bad' }, P.cost), !used && h('button', { class: 'main', id: 'go-' + id, disabled: !!why, onclick: () => { const r = S.activate(s, id); msg = r.why || `${josa(P.name)} 발동했습니다.`; if (r.ok) openSlot = null; learn(); draw(); save(); document.getElementById('s-' + id)?.focus(); } }, '발동'), why && h('p', { class: 'dim' }, why)));
@@ -311,7 +316,8 @@
   function drawCards() {
     el.cards.className = 'cards'; if (noticing()) { if (!document.getElementById('notice-ok')) drawNotice(); return; } if (reviewing()) { if (!document.getElementById('review-ok')) drawReview(); return; }
     if (!s.cards.length) { el.cards.replaceChildren(h('div', { class: 'empty' }, h('p', {}, '책상이 비어 있습니다.'), h('p', {}, '거리를 살피고 금리를 정한 뒤 이번 달을 마감하세요.'))); return; }
-    el.cards.replaceChildren(...s.cards.map(c => {
+    const queue = s.cards.length; // 한 번에 한 명씩: 답하면 다음 손님이 들어온다
+    el.cards.replaceChildren(...s.cards.slice(0, 1).map(c => {
       const who = c.shop ? S.shopOf(s, c.shop).name + ' 주인' : `주민 ${c.who}`, due = c.kind === 'maturity';
       const kind = { expand: '확장 대출', rescue: '급한 대출', resident: '주민 대출', spec: '권리금 투자 대출', maturity: c.spec ? '권리금 투자 대출 만기' : '만기' }[c.kind];
       const card = h('section', { class: 'doc', 'aria-label': `${who} ${kind}` });
@@ -319,7 +325,7 @@
         const go = () => { stamping = false; const r = S.answer(s, c.id, o.id); msg = r.why || ''; learn(); draw(); save(); };
         if (calmMotion.matches) return go();
         stamping = true; card.append(h('div', { class: 'stamp ' + o.id }, o.label)); card.querySelectorAll('button').forEach(b => { b.disabled = true; }); setTimeout(go, 520); };
-      card.append(h('div', { class: 'dochead' }, svg('portrait', Art.portrait(c.shop || c.who, c.kind === 'rescue' || (c.what === 'stall'))), h('div', {}, h('span', { class: 'kind' }, kind), h('h3', {}, who), h('p', { class: 'sum' }, S.money(c.amount)), h('p', { class: 'dim' }, due ? (S.tied(s) && !c.spec ? `지금은 ${c.fixed ? '고정' : '변동'}금리 · 답이 없으면 그대로 연장` : '답이 없으면 1년 연장됩니다') : '이번 달까지만 기다립니다'))),
+      card.append(h('div', { class: 'dochead' }, svg('portrait', Art.portrait(c.shop || c.who, c.kind === 'rescue' || (c.what === 'stall'))), h('div', {}, h('span', { class: 'kind' }, kind, queue > 1 && h('span', { class: 'queue' }, `뒤에 ${queue - 1}명 더 기다림`)), h('h3', {}, who), h('p', { class: 'sum' }, S.money(c.amount)), h('p', { class: 'dim' }, due ? (S.tied(s) && !c.spec ? `지금은 ${c.fixed ? '고정' : '변동'}금리 · 답이 없으면 그대로 연장` : '답이 없으면 1년 연장됩니다') : '이번 달까지만 기다립니다'))),
         h('blockquote', {}, `"${c.say}"`), h('ul', { class: 'clues' }, c.clueText.concat(riskClue(c) || []).map(t => h('li', {}, t))),
         h('div', { class: 'offers' }, S.offers(s, c).map(o => { const poor = o.amount && s.vault <= o.amount, off = o.off;
           return h('button', { class: 'offer ' + o.id, disabled: poor || off, onclick: act(o) }, h('b', {}, o.label + (o.amount && o.amount !== c.amount ? ` · ${S.money(o.amount)}` : '')), h('span', {}, poor ? '금고 돈이 모자랍니다.' : off ? '규제 중에는 쓸 수 없습니다.' : o.text)); })));
@@ -362,7 +368,7 @@
   }
   function draw() {
     if (el.policyShown !== policyKey()) buildPolicy();
-    drawTop(); drawScene(); drawMoney(); drawForecast(); drawPledges(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind(); drawClose();
+    drawTop(); drawScene(); drawMoney(); drawForecast(); drawPledges(); drawDue(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind(); drawClose();
   }
 
   // ---- 한 해의 결과 ----------------------------------------------------------

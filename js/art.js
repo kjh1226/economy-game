@@ -90,7 +90,7 @@
       g += why('staff', `${x.name} 직원 ${x.staff}명, 이유 보기`, win) + crew + extra;
       g += rect(148, -98, 40, 98, c.dark, 'rx="3"') + rect(154, -90, 28, 46, '#cfe3ea') + `<circle cx="156" cy="-34" r="3" fill="#ffd45e"/>`;
       g += `<g>${Array.from({ length: 10 }, (_, k) => `<path d="M${k * 20} -126h20v16q-10 10 -20 0z" fill="${k % 2 ? c.b : c.a}"/>`).join('')}</g>`;
-      const won = (Math.round(x.price0 * x.price / 50) * 50).toLocaleString('ko-KR'), trend = x.price > 1.05 ? '#a32a2a' : x.price < 0.95 ? '#235a9c' : '#2b2118';
+      const won = (Math.round(x.price0 * x.price / 50) * 50).toLocaleString('ko-KR'), tag = p => Math.round(x.price0 * p / 50), was = x.priceWas === undefined ? tag(x.price) : tag(x.priceWas), trend = tag(x.price) > was ? '#a32a2a' : tag(x.price) < was ? '#235a9c' : '#2b2118'; // 지난달보다 오르면 빨강, 내리면 파랑
       g += why('price', `${x.name} 가격 ${won}원, 이유 보기`, rect(140, -76, 58, 26, '#fffdf4', 'stroke="#2b2118" stroke-width="2" rx="3"') + text(169, -58, won, won.length > 5 ? 14 : 16, trend, 'font-weight="700"'));
       if (x.ratio < 0.8) g += rect(20, -46, 40, 15, '#fffdf4', 'stroke="#235a9c" rx="2"') + text(40, -35, '한산', 11, '#235a9c');
     }

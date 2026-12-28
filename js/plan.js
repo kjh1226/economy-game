@@ -44,7 +44,7 @@
   function twin(snap, log, rate) { // 2직급부터 rate는 대출금리가 아니라 가산금리다
     const t = S.clone(Object.assign({}, snap, { news: [], log: null })); t.skipped = 0;
     for (let i = 0; i <= log.dep.length; i++) {
-      for (const [at, kind, id, choice, card] of log.act) if (at === i) { if (kind === 'policy') S.activate(t, id); else replay(t, id, choice, card); }
+      for (const [at, kind, id, choice, card] of log.act) if (at === i) { t.loanRate = rate !== undefined ? rate + (S.tied(t) ? t.baseRate : 0) : card && card.rate !== undefined ? card.rate : t.loanRate; if (kind === 'policy') S.activate(t, id); else replay(t, id, choice, card); }
       if (i === log.dep.length || t.dead) break;
       t.loanRate = rate === undefined ? log.rate[i] : rate + (S.tied(t) ? t.baseRate : 0); t.depRate = log.dep[i]; S.step(t);
       if (log.seen) t.cards = t.cards.filter(c => c.kind === 'maturity' || log.seen.includes(c.id)); // 진짜 마을에 온 적 없는 손님은 결정할 수 없으니 돌려보낸다
