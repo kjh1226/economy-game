@@ -20,7 +20,7 @@
       const c = S.clone(Object.assign({}, s, { news: [], log: null }));
       c.seed = seed; c.events = guess(c, k);
       while (!c.ended && !c.dead) {
-        c.vault = Math.max(c.vault, 9000); S.step(c);
+        c.vault = Math.max(c.vault, 9000); S.closeMonth(c);
         for (const q of c.cards.slice()) S.answer(c, q.id, q.kind === 'maturity' ? 'full' : choice === 'mix' ? (c.month % 2 ? 'full' : 'no') : choice);
       }
       out.push(S.judge(c).mean.price / s.base.price - 1);
@@ -29,6 +29,16 @@
     const pad = PAD * Math.sqrt((12 - s.month) / 6), lo = Math.min(...out) - pad, hi = Math.max(...out) + pad, band = S.T.priceBand;
     const won = v => Math.round(3000 * s.base.price * (1 + v) / 50) * 50;
     return { lo, hi, short: short * 2 >= out.length, wonLo: won(lo), wonHi: won(hi), safe: [won(-band), won(band)], risk: hi < -band ? 'low' : lo > band ? 'high' : hi > band && lo < -band ? 'both' : hi > band ? 'maybeHigh' : lo < -band ? 'maybeLow' : null };
+  }
+  // "중"에서 보여주는 방향: 연말 빵값이 지금보다 오를지 내릴지만 말한다
+  function trend(s, f) {
+    const now = S.shopOf(s, 'bakery').price / s.base.price - 1, d = (f.lo + f.hi) / 2 - now, dir = d > 0.02 ? 'up' : d < -0.02 ? 'down' : 'flat';
+    return { dir, sure: dir === 'up' ? f.lo >= now : dir === 'down' ? f.hi <= now : f.hi - f.lo < 0.08 };
+  }
+  // "상"의 상반기 점검: 가게 주인들에게 물어본 체감경기. 실제 상태에서 뽑는다
+  function survey(s) {
+    const open = s.shops.filter(x => x.open), n = f => open.filter(f).length, bad = n(x => x.profit < 0 || x.ratio < 0.93), good = n(x => x.profit >= 0 && x.ratio > 1.04);
+    return { total: open.length, good, bad, soso: open.length - good - bad, raise: n(x => x.ratio > 1.06), cut: n(x => x.ratio < 0.95) };
   }
   // 같은 결정을 하되 대출금리만 달랐다면. rate를 비우면 실제 금리 그대로 다시 돌린다
   function twin(snap, log, rate) {
@@ -54,7 +64,7 @@
     if (had && !S.answer(t, id, choice).ok) { t.skipped++; S.answer(t, id, 'no'); }
   }
   function review(s, snap) { // 6월 초에 보는 상반기 점검
-    const log = s.log, out = { moves: [], rows: null, say: null };
+    const log = s.log, out = { moves: [], rows: null, words: null, say: null };
     if (!log || !snap || !snap.log || !log.rate.length) return out;
     const from = snap.loanRate; let old = from;
     log.rate.forEach((r, i) => { // 한 달 안에 여러 번 돌렸으면 마지막 값만
@@ -69,6 +79,8 @@
     const a = S.breadPrice(s), b = S.breadPrice(t);
     out.rows = [['빵값', `${a.toLocaleString('ko-KR')}원`, `${b.toLocaleString('ko-KR')}원`], ['거리 손님', `평소의 ${crowd(s)}%`, `평소의 ${crowd(t)}%`],
       ['일하는 주민', `${S.employed(s)}명`, `${S.employed(t)}명`], ['은행 재산', S.money(S.equity(s)), S.money(S.equity(t))]];
+    const cmp = (d, min, up, down) => d >= min ? up : d <= -min ? down : '비슷합니다'; // 숫자를 뺀 비교: "중"에서 쓴다
+    out.words = [['빵값', cmp(a - b, 50, '더 비쌉니다', '더 쌉니다')], ['거리 손님', cmp(crowd(s) - crowd(t), 2, '더 많습니다', '더 적습니다')], ['일하는 주민', cmp(S.employed(s) - S.employed(t), 1, '더 많습니다', '더 적습니다')], ['은행 재산', cmp(S.equity(s) - S.equity(t), 30, '더 많습니다', '더 적습니다')]];
     t.loanRate = other; const fa = forecast(s), fb = forecast(t), wons = f => f ? `${f.wonLo.toLocaleString('ko-KR')}~${f.wonHi.toLocaleString('ko-KR')}원` : '빵집 폐업';
     out.rows.splice(1, 0, ['연말 예상 빵값', wons(fa), wons(fb)]);
     const won = v => Math.abs(v).toLocaleString('ko-KR') + '원', dc = crowd(s) - crowd(t), end = fa && fb ? Math.round((fa.lo + fa.hi - fb.lo - fb.hi) / 2 * 3000 * s.base.price / 50) * 50 : null;
@@ -79,6 +91,6 @@
         + (end ? `, 연말에는 약 ${won(end)} ${end > 0 ? '쌀' : '비쌀'} 것으로 보입니다.` : ', 연말에도 거의 같을 것으로 보입니다.');
     return out;
   }
-  const api = { forecast, twin, review };
+  const api = { forecast, trend, survey, twin, review };
   if (typeof module !== 'undefined') module.exports = api; else root.Plan = api;
 })(this);
