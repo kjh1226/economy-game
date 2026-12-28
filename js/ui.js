@@ -21,7 +21,8 @@
   const starText = n => '★'.repeat(n) + '☆'.repeat(S.T.starsToPromote - n);
   const show = (...kids) => { app.replaceChildren(...kids); scrollTo(0, 0); };
   const signed = v => (v >= 0 ? '+' : '') + S.money(v);
-  const ruleOf = (id, st) => id === 'jobs' ? `주민 ${st.residents.length}명 중 ${S.jobsGoal(st)}명 이상이 일한다` : S.PLEDGES[id].rule;
+  const ruleOf = (id, st) => id === 'jobs' ? `주민 ${st.residents.length}명 중 ${S.jobsGoal(st)}명 이상이 일한다` : id === 'bank' && S.bankGoal(st) ? `은행 재산이 연초보다 ${S.bankGoal(st) * 100}% 이상 늘어난다` : S.PLEDGES[id].rule;
+  const goalText = () => S.bankGoal(s) ? ` (연말 목표 ${signed(s.base.equity * S.bankGoal(s))})` : ''; // 3직급은 재산이 늘어야 한다
 
   // ---- 용어 도감: 한 번 겪은 말은 다음 판에도 남는다 ----
   let known = [];
@@ -207,7 +208,7 @@
   }
   function drawReview() {
     const r = Plan.review(s, snaps[1]), view = viewOf(), f = view === 'signs' ? null : Plan.forecast(s), v = Plan.survey(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
-    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (!f ? '' : view === 'bar' ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : `. 연말에는 ${trendText(f)}`) };
+    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (!f ? '' : view === 'bar' ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : `. 연말에는 ${trendText(f)}`) };
     el.cards.replaceChildren(h('section', { class: 'doc review', 'aria-label': '상반기 점검' }, h('h3', {}, '상반기 점검'),
       h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
       r.say && (view === 'bar' || (view === 'trend' && !r.rows)) && h('p', { class: 'lesson' }, r.say),
@@ -229,7 +230,7 @@
     el.base.textContent = s.rank >= 2 ? `중앙은행 기준금리 ${S.pct(s.baseRate)}` : ''; el.base.hidden = s.rank < 2;
   }
   function drawPledges() {
-    const m = S.metrics(s), now = { jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}` };
+    const m = S.metrics(s), now = { jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}` };
     const line = (ok, name, rule, cur) => h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), name, h('div', { class: 'dim' }, rule), h('div', {}, cur));
     el.pledges.className = 'paperbox';
     el.pledges.replaceChildren(h('h2', {}, `공약 (난이도 ${S.DIFF[s.difficulty].name})`), h('ul', { class: 'pledges' }, s.pledges.map(p => line(S.meets(s, p, m), S.PLEDGES[p].name, ruleOf(p, s), '지금 ' + now[p])),
@@ -262,7 +263,7 @@
     if (!s.cards.length) { el.cards.replaceChildren(h('div', { class: 'empty' }, h('p', {}, '책상이 비어 있습니다.'), h('p', {}, '거리를 살피고 금리를 정한 뒤 이번 달을 마감하세요.'))); return; }
     el.cards.replaceChildren(...s.cards.map(c => {
       const who = c.shop ? S.shopOf(s, c.shop).name + ' 주인' : `주민 ${c.who}`, due = c.kind === 'maturity';
-      const kind = { expand: '확장 대출', rescue: '급한 대출', resident: '주민 대출', spec: '권리금 투자 대출', maturity: '만기' }[c.kind];
+      const kind = { expand: '확장 대출', rescue: '급한 대출', resident: '주민 대출', spec: '권리금 투자 대출', maturity: c.spec ? '권리금 투자 대출 만기' : '만기' }[c.kind];
       const card = h('section', { class: 'doc', 'aria-label': `${who} ${kind}` });
       const act = o => () => { if (stamping) return;
         const go = () => { stamping = false; const r = S.answer(s, c.id, o.id); msg = r.why || ''; learn(); draw(); save(); };
@@ -318,7 +319,7 @@
   function finish() {
     view = 'result'; learn(); save();
     const j = S.judge(s), n = window.paper(s), last = s.history[s.history.length - 1], old = ghost && ghost.history.find(x => x.month === last.month);
-    const mean = { jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}` };
+    const mean = { jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}${goalText()}` };
     const heading = s.dead ? '은행이 문을 닫았습니다' : j.cleared ? '총괄 은행장으로 완주했습니다' : j.promoted ? `${S.RANKS[s.rank + 1].name}으로 승진합니다` : j.stars ? '1년을 잘 마쳤습니다' : '별을 받지 못했습니다';
     const next = () => { S.finishYear(s); setup(); };
     show(h('div', { class: 'result' }, h('h1', { tabindex: '-1' }, heading),

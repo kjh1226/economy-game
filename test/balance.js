@@ -87,6 +87,19 @@ for (const name of ['단서만 봄', '금리도 조절', '정책까지 활용'])
   console.log(`${name}: 9번 안에 총괄 은행장 완주 ${p(clear)}%, 평균 ${(years / (clear || 1)).toFixed(1)}년`);
   for (const k of Object.keys(box).sort()) { const b = box[k]; console.log(`   ${k.padEnd(16)} n=${String(b[0]).padStart(4)}  ${p(b[1], b[0])} / ${p(b[2], b[0])} / ${p(b[3], b[0])}`); }
 }
+console.log('\n[투기 대출] 3직급에 막 올라온 마을에서 6년까지: 한 해에 받는 별 / 셋다 / 튼튼한 은행 / 파산(%)');
+{
+  const base = bots['정책까지 활용'], starts = [];
+  for (let i = 0; i < N * 2; i++) { const s = S.newTown(seed(i)); for (let y = 0; y < 9 && s.rank < 3; y++) { const snap = S.clone(s); if (year(s, base, 'hard').stars) S.finishYear(s); else { Object.assign(s, snap); s.seed += 101; } } if (s.rank === 3) starts.push(s); }
+  const calm = s => !s.turn && (s.month <= 6 || s.heat + 1 + S.pressures(s).length < S.T.turnAt); // 위기가 오기 전에 만기가 돌아오는가
+  const picks = { '늘 거절': () => 'no', '늘 승낙': () => 'full', '늘 절반': () => 'alt', '상황 판단': s => calm(s) ? 'full' : 'no' };
+  for (const [name, pick] of Object.entries(picks)) {
+    let n = 0, stars = 0, all = 0, bank = 0, dead = 0;
+    const bot = { ...base, card: (s, c) => { if (c.spec && name === '상황 판단') return s.turn || s.month > 6 ? 'no' : careful(s, c); if (c.kind !== 'spec') return careful(s, c); const a = pick(s); return a !== 'no' && s.vault - (a === 'full' ? c.amount : c.amount / 2) < 1500 ? 'no' : a; } };
+    for (const st of starts) { const s = S.clone(st); for (let y = 0; y < 6; y++) { const snap = S.clone(s), j = year(s, bot, 'hard'); n++; stars += j.stars; if (j.kept === 3) all++; if (j.result[2].ok) bank++; if (s.dead) dead++; if (j.cleared) break; if (j.stars) S.finishYear(s); else { Object.assign(s, snap); s.seed += 101; } } }
+    console.log(`${name}: ${(stars / n).toFixed(2)} / ${p(all, n)} / ${p(bank, n)} / ${p(dead, n)}`);
+  }
+}
 console.log('\n[꼼수] 대출을 하나도 안 하고 금리만 고정: 1년 차에 별을 받는 비율이 가장 높은 조합');
 let worst = [];
 for (const [diff, pls] of [['easy', [['jobs'], ['price'], ['bank']]], ['normal', [['jobs', 'price'], ['jobs', 'bank'], ['price', 'bank']]], ['hard', [ALL]]]) for (const pl of pls)
