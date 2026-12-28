@@ -37,10 +37,11 @@
     { name: '번화가 은행장', unlock: '중앙은행이 분기마다 기준금리를 통보합니다. 거절당한 가게는 사채를 쓸 수 있습니다.' },
     { name: '총괄 은행장', unlock: '점포 권리금이 오르내립니다. 낮은 금리가 이어지면 거품이 낍니다.' },
   ];
+  // view: 앞일을 얼마나 알려주는가. bar(예상 막대와 자세한 힌트) | trend(방향만) | signs(거리의 단서만)
   const DIFF = {
-    easy: { name: '하', pledges: 1, stars: 1, events: [6], rewinds: Infinity, notice: 'detail' },
-    normal: { name: '중', pledges: 2, stars: 2, events: [4, 8], rewinds: 3, notice: 'short' },
-    hard: { name: '상', pledges: 3, stars: 3, events: [3, 6, 9], rewinds: 1, notice: 'rumor' },
+    easy: { name: '하', pledges: 1, stars: 1, events: [6], rewinds: Infinity, notice: 'detail', view: 'bar' },
+    normal: { name: '중', pledges: 2, stars: 2, events: [4, 8], rewinds: 3, notice: 'short', view: 'trend' },
+    hard: { name: '상', pledges: 3, stars: 3, events: [3, 6, 9], rewinds: 1, notice: 'rumor', view: 'signs' },
   };
   const PLEDGES = {
     jobs: { name: '일자리 많은 마을', rule: '주민 10명 중 8명 이상이 일한다' },
@@ -251,11 +252,9 @@
     card.clueText = clues(s, card);
     s.cards.push(card); if (c.kind !== 'maturity') s.visitors++;
   }
-  function visit(s, slot) {
+  function askers(s) { // 지금 금리라면 돈을 빌리러 올 만한 손님
     const r = avgLoan(s) - shift(s); // 기준금리가 오른 만큼은 손님도 받아들인다
-    const want = slot === 0 ? (r > 7 ? 0.6 : 1) : clamp(0.55 - (r - 5) * 0.13, 0.05, 0.95);
-    if (rand(s.seed, abs(s), 40 + slot) > want) return;
-    const ok = CARDS.filter(c => {
+    return CARDS.filter(c => {
       const log = s.cardLog[c.id];
       if (s.cards.some(k => k.id === c.id || (c.shop && k.shop === c.shop))) return false;
       if (log && (log.yes || log.times >= 2 || abs(s) - log.at < 2)) return false;
@@ -268,6 +267,11 @@
       if (c.kind === 'rescue') return weak && !x.shadow;
       return (x.staff >= x.slots || !s.residents.some(p => !p.job)) && x.cash > 60 && !weak;
     });
+  }
+  function visit(s, slot) {
+    const r = avgLoan(s) - shift(s), want = slot === 0 ? (r > 7 ? 0.6 : 1) : clamp(0.55 - (r - 5) * 0.13, 0.05, 0.95);
+    if (rand(s.seed, abs(s), 40 + slot) > want) return;
+    const ok = askers(s);
     if (!ok.length) return;
     const urgent = ok.filter(c => c.kind === 'rescue'), hot = ok.filter(c => c.kind === 'spec');
     const pool = urgent.length ? urgent : hot.length && rand(s.seed, abs(s), 90 + slot) < 0.5 ? hot : ok;
@@ -474,6 +478,19 @@
     return s.shops.filter(x => x.open).map(x => [x, total * weight(x) * (1 + 0.5 * closedShare) / capOf(x)]);
   }
 
+  function depFlow(s, rival, dry, lost) { // 한 달 동안 드나드는 예금
+    const target = s.depBase * clamp(1 + 0.25 * (avgDep(s) - depRef(s) - rival), 0.3, 2) * (dry ? 0.7 : 1) * (fx(s, 'special') ? 1.3 : 1);
+    return ((lost ? Math.min(target, s.deposits) * (1 - T.angryDrain) : target) - s.deposits) * 0.15;
+  }
+  // 은행 앞에서 보이는 단서: 밀가루 포대(0~6), 상담 대기와 ATM 줄(0~5). 지금까지 정한 금리와 이번 달의 사건만 보고, 다이얼을 돌리는 중에는 바뀌지 않는다
+  function signs(s) {
+    const now = id => s.events.concat(s.turn || []).some(e => e.id === id && e.start <= s.month && s.month < e.start + e.months);
+    const bread = demand(s, s.rateHist[s.rateHist.length - 1]).find(([x]) => x.id === 'bakery'); // 지난달 금리가 만들 다음 달 손님
+    return { flour: bread ? clamp(Math.round(4 - (bread[1] - 0.95) * 8 - (now('drought') ? 1.5 : 0)), 0, 6) : 0,
+      loans: clamp(Math.ceil(askers(s).length / 2), 0, 5),
+      atm: clamp(Math.round(-depFlow(s, now('rival') ? 2 : 0, now('squeeze'), s.angry > 0 && sour(s)) / s.deposits / 0.015), 0, 5) };
+  }
+
   // ---- 한 주씩 진행 ----------------------------------------------------------
   function runEvent(s, e, E) {
     if (!e.on && !e.done && s.month === e.start) { e.on = true; e.until = s.month + e.months; news(s, E.start, 'event'); }
@@ -582,10 +599,9 @@
         }
       }
       const rival = active(s, 'rival') ? 2 : 0, dry = active(s, 'squeeze');
-      const target = s.depBase * clamp(1 + 0.25 * (avgDep(s) - depRef(s) - rival), 0.3, 2) * (dry ? 0.7 : 1) * (fx(s, 'special') ? 1.3 : 1);
       const was = s.angry || 0, need = `민심 ${mood(s)}/${s.residents.length}명`; s.angry = sour(s) ? was + 1 : 0; // 첫 달은 경고만, 다음 달부터 빠진다
       const lost = s.angry > 1; // 믿음을 잃으면 예금금리를 올려도 돈이 남지 않는다
-      const flow = ((lost ? Math.min(target, s.deposits) * (1 - T.angryDrain) : target) - s.deposits) * 0.15;
+      const flow = depFlow(s, rival, dry, lost);
       s.deposits += flow; s.vault += flow; s.flow = flow; tally(s, 'dep', flow); if (lost) tally(s, 'angry', -flow);
       if (s.angry === 1) news(s, `주민 절반 이상이 불만이에요(${need}). 다음 달에도 이러면 예금을 찾아가기 시작해요.`, 'warn');
       else if (s.angry === 2) news(s, `주민들이 은행을 못 믿겠다며 예금을 찾아가기 시작했어요(${need}). 예금금리를 올려도 소용없어요.`, 'warn');
@@ -699,7 +715,7 @@
   }
   const clone = s => JSON.parse(JSON.stringify(s));
 
-  const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, closeMonth, happy, mood, sour, answer, offers,
+  const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
     policyBlock, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
     breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall, loanRange, setLoan, strained };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;

@@ -37,6 +37,7 @@ button.big { font-size: 18px; padding: 10px 22px; font-weight: 700; }
 .knobs { display: grid; gap: 12px; } .knob label { display: flex; justify-content: space-between; } .knob label b { font-size: 20px; } .dial { max-width: 140px; margin: 0 auto; } .knob p { margin: 0; } input[type=range] { width: 100%; height: 28px; accent-color: var(--red); margin: 0; } .base { font-weight: 700; color: var(--note); }
 .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); align-items: start; }
 .forecast { background: #f7f0df; border-radius: 6px; padding: 6px 8px; margin: 2px 0 8px; font-size: 14px; } .forecast p { margin: 0 0 4px; } .forecast b { font-size: 16px; white-space: nowrap; } .forecast .dim { font-size: 13px; }
+.forecast b.wrap { white-space: normal; } .signs { margin: 0 -2px 6px; border-radius: 6px; overflow: hidden; }
 .track { position: relative; height: 16px; background: #ece3d2; border-radius: 4px; margin: 6px 0; overflow: hidden; } .track i { position: absolute; top: 0; bottom: 0; } .track .safe { background: #b9d9b0; } .track .range { top: 4px; bottom: 4px; background: var(--good); border-radius: 4px; } .track .risky { background: var(--red); } .track .now { background: var(--ink); }
 .review { grid-column: 1 / -1; } .review p { margin: 8px 0; } .review .pledges { margin: 10px 0; }
 .empty { color: #fff3dc; text-align: center; padding: 72px 16px; border: 2px dashed rgb(255 243 220 / .5); border-radius: 8px; grid-column: 1 / -1; }

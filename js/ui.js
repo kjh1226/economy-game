@@ -89,7 +89,7 @@
     view = 'setup'; keep = keep || null;
     let diff = keep ? keep.diff : 'easy', picked = keep ? keep.pledges : [], slots = keep ? keep.slots : [];
     const o = S.outlook(s), list = S.policyList(s), box = h('div', { class: 'setup' });
-    const eventText = { easy: '돌발 사건 1번, 되감기 무제한', normal: '돌발 사건 2번, 되감기 3번', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번' };
+    const eventText = { easy: '돌발 사건 1번, 되감기 무제한, 연말 빵값을 막대로 보여줌', normal: '돌발 사건 2번, 되감기 3번, 빵값이 오를지 내릴지만 알려줌', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번, 예상 없이 거리의 단서만 보임' };
     function draw(focusId) {
       const need = S.DIFF[diff].pledges; if (diff === 'hard') picked = Object.keys(S.PLEDGES);
       choice = { diff, pledges: picked, slots }; save();
@@ -180,28 +180,41 @@
   const riskText = f => { const band = `${s.pledges.includes('price') ? '공약' : '안정'} 범위`;
     return { low: `${band}보다 쌉니다`, high: `${band}를 넘습니다`, both: '아직 어느 쪽으로든 갈 수 있습니다', maybeHigh: `${band}를 넘을 수 있습니다`, maybeLow: `${band} 아래로 내려갈 수 있습니다` }[f.risk] || `${band} 안입니다`; };
   const LOAN_HINT = '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.';
-  function loanHint(f, capped) { // 한 줄만 보여준다. 금리 숫자 대신 마을에서 벌어지는 일을 말한다
+  function loanHint(f, capped, quiet) { // 한 줄만 보여준다. 금리 숫자 대신 마을에서 벌어지는 일을 말한다
     if (capped) return `대출금리는 한 달에 ${S.T.loanStep}%p까지만 바꿀 수 있습니다.`;
+    if (quiet) return LOAN_HINT;
     if (f && f.short) return '이대로면 빵집이 직원을 내보내 빵이 모자랍니다. 손님이 줄어도 값은 덜 내려갑니다.';
     return S.strained(s) ? '이자가 부담스러워 빌리러 오는 가게가 줄고, 주민들도 지갑을 닫습니다.' : LOAN_HINT;
   }
+  const viewOf = () => S.DIFF[s.difficulty].view; // 난이도마다 앞일을 알려주는 정도가 다르다
+  const trendText = f => { const t = Plan.trend(s, f); return (t.sure ? '' : '아직 확실하지 않지만, ') + { up: '지금보다 오를 것 같습니다', down: '지금보다 내릴 것 같습니다', flat: '지금과 비슷할 것 같습니다' }[t.dir]; };
+  const lagText = () => s.month <= 9 ? `지금 금리를 바꾸면 줄은 ${s.month + 2}월, 빵값은 ${s.month + 3}월부터 움직입니다.` : '지금 금리를 바꿔도 올해 빵값은 거의 움직이지 않습니다.';
+  function drawSigns(capped) {
+    const v = S.signs(s), key = JSON.stringify(v) + s.month, hint = loanHint(null, capped, true); if (el.loanHint.textContent !== hint) el.loanHint.textContent = hint; el.turnLoan();
+    if (el.forecast.dataset.key === key) return; el.forecast.dataset.key = key;
+    el.forecast.replaceChildren(h('p', {}, h('b', {}, '은행 앞 풍경')), svg('signs', Art.signs(v)), h('p', { class: 'dim' }, '밀가루가 적으면 빵이 모자라고, 상담 줄이 길면 돈 빌릴 가게가 많고, 인출 줄이 길면 예금이 빠집니다. ' + lagText()));
+  }
   function drawForecast(capped) { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
+    if (viewOf() === 'signs') { drawSigns(capped); return; }
     const f = Plan.forecast(s), hint = loanHint(f, capped); if (el.loanHint.textContent !== hint) el.loanHint.textContent = hint; el.turnLoan();
     if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
+    if (viewOf() === 'trend') { el.forecast.replaceChildren(h('p', {}, '금리를 이대로 두면 연말 빵값은'), h('p', {}, h('b', { class: 'wrap' }, trendText(f))), h('p', { class: 'dim' }, lagText())); return; }
     const x = v => Math.max(0, Math.min(100, (v + 0.25) * 200)), bar = (c, a, b) => { const i = h('i', { class: c }); i.style.left = x(a) + '%'; i.style.width = Math.max(1.5, x(b) - x(a)) + '%'; return i; }; // 눈금은 연초의 -25%에서 +25%
-    const band = S.T.priceBand, now = S.shopOf(s, 'bakery').price / s.base.price - 1, m = s.month;
+    const band = S.T.priceBand, now = S.shopOf(s, 'bakery').price / s.base.price - 1;
     el.forecast.replaceChildren(h('p', {}, `금리를 이대로 두면 연말 빵값 `, h('b', {}, wons(f.wonLo, f.wonHi))),
       h('div', { class: 'track', 'aria-hidden': 'true' }, bar('safe', -band, band), bar('range' + (f.risk ? ' risky' : ''), f.lo, f.hi), bar('now', now - 0.003, now + 0.003)),
-      h('p', { class: f.risk ? 'bad' : 'good' }, riskText(f)), h('p', { class: 'dim' }, `초록 칸은 ${wons(f.safe[0], f.safe[1])}, 검은 선은 지금 빵값입니다. ` + (m <= 9 ? `지금 금리를 바꾸면 줄은 ${m + 2}월, 빵값은 ${m + 3}월부터 움직입니다.` : '지금 금리를 바꿔도 올해 빵값은 거의 움직이지 않습니다.')));
+      h('p', { class: f.risk ? 'bad' : 'good' }, riskText(f)), h('p', { class: 'dim' }, `초록 칸은 ${wons(f.safe[0], f.safe[1])}, 검은 선은 지금 빵값입니다. ` + lagText()));
   }
   function drawReview() {
-    const r = Plan.review(s, snaps[1]), f = Plan.forecast(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
-    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (f ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : '') };
+    const r = Plan.review(s, snaps[1]), view = viewOf(), f = view === 'signs' ? null : Plan.forecast(s), v = Plan.survey(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
+    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (!f ? '' : view === 'bar' ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : `. 연말에는 ${trendText(f)}`) };
     el.cards.replaceChildren(h('section', { class: 'doc review', 'aria-label': '상반기 점검' }, h('h3', {}, '상반기 점검'),
       h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
-      r.say && h('p', { class: 'lesson' }, r.say),
-      r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
-      r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
+      r.say && (view === 'bar' || (view === 'trend' && !r.rows)) && h('p', { class: 'lesson' }, r.say),
+      view === 'trend' && r.words && [h('p', {}, h('b', {}, r.moved ? `금리를 계속 ${pc(r.other)}로 둔 마을과 견주면` : `연초에 금리를 ${pc(r.other)}로 바꾼 마을과 견주면`)), h('table', {}, h('tbody', {}, r.words.map(([n, t]) => h('tr', {}, h('th', {}, n), h('td', {}, t)))))],
+      view === 'signs' && [h('p', {}, h('b', {}, `가게 주인 ${v.total}명에게 물었습니다`)), h('table', {}, h('tbody', {}, [['요즘 장사', `잘된다 ${v.good}명, 그저 그렇다 ${v.soso}명, 어렵다 ${v.bad}명`], ['앞으로 값을', `올리겠다 ${v.raise}명, 그대로 두겠다 ${v.total - v.raise - v.cut}명, 내리겠다 ${v.cut}명`]].map(([n, t]) => h('tr', {}, h('th', {}, n), h('td', {}, t)))))],
+      view === 'bar' && r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
+      view !== 'signs' && r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
       h('ul', { class: 'pledges' }, s.pledges.map(p => { const ok = S.meets(s, p, m); return h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), S.PLEDGES[p].name, h('div', { class: 'dim' }, now[p])); })),
       s.pledges.includes('price') && h('p', {}, '물가 공약은 10~12월 평균으로 따집니다. 금리로 빵값을 옮기려면 7월까지는 움직여야 합니다.'),
       h('button', { class: 'main', id: 'review-ok', onclick: () => { s.reviewed = true; msg = ''; draw(); save(); } }, '점검 마치기')));
@@ -239,7 +252,7 @@
     const who = reason && reason.k === 'talk' ? reason.shop.slice(4) : null, v = who && Talk.talk(s, who, reason.turn);
     const x = reason && !who && S.shopOf(s, reason.shop), name = { price: '가격', staff: x && x.open ? '직원' : '폐업', queue: '손님', flag: '전단지' };
     el.reason.className = v ? 'talking' : '';
-    el.reason.replaceChildren(...(v ? [svg('portrait', Art.portrait(who, !v.happy)), h('div', {}, h('p', {}, h('b', {}, who + ' '), `"${v.say}"`), h('p', { class: 'dim' }, h('b', {}, '힌트 '), v.hint)),
+    el.reason.replaceChildren(...(v ? [svg('portrait', Art.portrait(who, !v.happy)), h('div', {}, h('p', {}, h('b', {}, who + ' '), `"${v.say}"`), v.hint && h('p', { class: 'dim' }, h('b', {}, '힌트 '), v.hint)),
       h('p', { class: 'mood' }, `민심 ${S.mood(s)}/${s.residents.length}명 만족`, h('br'), v.more && h('span', { class: 'dim' }, '한 번 더 누르면 다른 이야기'))]
       : x ? [h('b', {}, `${x.name} ${name[reason.k]} `), x.why[reason.k] || '지금은 특별한 일이 없어요.', h('span', { class: 'dim' }, x.open ? ` · 직원 ${x.staff}명${x.extra ? ', 기계 있음' : ''} · 빚 ${S.money(S.debt(x))}` : '')]
         : [h('span', { class: 'dim' }, '주민을 누르면 마을 이야기를 들려줍니다. 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')]));

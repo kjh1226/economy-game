@@ -151,6 +151,16 @@
     g += rect(98, -118, 54, 118, dark, 'rx="4"') + rect(104, -110, 19, 102, '#7a5232') + rect(127, -110, 19, 102, '#7a5232') + '<circle cx="119" cy="-56" r="3" fill="#ffd45e"/><circle cx="131" cy="-56" r="3" fill="#ffd45e"/>';
     return g + rect(-4, -8, 258, 10, stone) + rect(-16, 0, 282, 8, '#b9a47b');
   }
+  function signs(v) { // "상"에서 연말 예상 대신 보는 은행 앞 풍경
+    const sack = (x, y) => at(x, y, 1, '<path d="M4 0Q-4 -20 6 -30H28Q38 -20 30 0Z" fill="#e8d3a6" stroke="#a8772a" stroke-width="2"/><path d="M8 -30l-3 -7h24l-3 7z" fill="#d9bd84" stroke="#a8772a" stroke-width="2"/>' + text(17, -10, '밀', 13, '#8a5a14', 'font-weight="800"'));
+    const line = (n, x, id) => Array.from({ length: n }, (_, k) => at(x + k * 16, 106, 0.6, person(TITLE.walkers[(id + k) % 8]))).reverse().join(''), spots = [[0, 0], [35, 0], [70, 0], [17, -34], [52, -34], [35, -68]];
+    let g = rect(0, 0, 360, 208, '#d5ecf3') + rect(0, 156, 360, 52, '#d9d0c2');
+    g += rect(4, 173, 110, 6, '#8a5a34') + spots.slice(0, v.flour).map(([x, y]) => sack(6 + x, 173 + y)).join('') + (v.flour ? '' : text(58, 160, '비었음', 20, '#a32a2a', 'font-weight="700"'));
+    g += at(128, 174, 0.44, bank()) + rect(314, 88, 42, 86, '#2f6f9e', 'rx="5"') + rect(320, 112, 30, 20, '#cfe8f2') + text(335, 106, 'ATM', 14, '#fff', 'font-weight="800"') + rect(322, 142, 26, 5, '#1d4a6b');
+    g += line(v.loans, 132, 0) + line(v.atm, 246, 3);
+    g += [['밀가루', 58], ['대출 상담', 184], ['예금 인출', 306]].map(([t, x]) => text(x, 199, t, 20, '#2b2118', 'font-weight="700"')).join('');
+    return `<svg viewBox="0 0 360 208" role="img" aria-label="밀가루 ${v.flour}포대, 대출 상담 ${v.loans}명, 예금 인출 줄 ${v.atm}명">${g}</svg>`;
+  }
   function title(s) {
     const { x: x0, top, w, h, y, shops, walkers } = TITLE, cloud = (x, cy, k) => at(x, cy, k, '<path d="M0 30 q-22 0 -20 -16 q2 -14 18 -12 q8 -18 28 -12 q18 -10 28 6 q22 -4 22 16 q0 18 -20 18z" fill="#fff" opacity=".92"/>');
     let g = '<defs><linearGradient id="dawn" gradientUnits="userSpaceOnUse" x1="0" y1="-120" x2="0" y2="620"><stop offset="0" stop-color="#6fbfe6"/><stop offset=".75" stop-color="#e6f5ee"/></linearGradient></defs>' + rect(x0, top, w, y - top, 'url(#dawn)');
@@ -197,5 +207,5 @@
     ltv: '<path d="M6 34V18l9 -8 9 8v16z" fill="#b1c1cc" stroke="#3e566f"/><circle cx="27" cy="25" r="9" fill="none" stroke="#c9422e" stroke-width="3"/><path d="M21 31l12 -12" stroke="#c9422e" stroke-width="3"/>',
   };
   const icon = id => `<svg viewBox="0 0 40 40" aria-hidden="true">${ICON[id]}</svg>`;
-  root.Art = { street, title, titleView, portrait, safe, dial, icon };
+  root.Art = { street, title, titleView, portrait, safe, dial, icon, signs };
 })(window);
