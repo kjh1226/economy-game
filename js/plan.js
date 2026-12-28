@@ -20,7 +20,7 @@
       const c = S.clone(Object.assign({}, s, { news: [], log: null }));
       c.seed = seed; c.events = guess(c, k);
       while (!c.ended && !c.dead) {
-        c.vault = Math.max(c.vault, 9000); S.step(c);
+        c.vault = Math.max(c.vault, 9000); S.closeMonth(c);
         for (const q of c.cards.slice()) S.answer(c, q.id, q.kind === 'maturity' ? 'full' : choice === 'mix' ? (c.month % 2 ? 'full' : 'no') : choice);
       }
       out.push(S.judge(c).mean.price / s.base.price - 1);
