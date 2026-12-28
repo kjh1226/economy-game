@@ -88,7 +88,9 @@
   // ---- 연초 준비: 전망, 난이도, 공약, 정책 3칸 --------------------------------
   function setup(keep) {
     view = 'setup'; keep = keep || null;
+    const locked = id => S.tooEasy(s, id);
     let diff = keep ? keep.diff : 'easy', picked = keep ? keep.pledges : [], slots = keep ? keep.slots : [];
+    if (locked(diff)) { diff = 'normal'; picked = []; }
     const o = S.outlook(s), list = S.policyList(s), box = h('div', { class: 'setup' });
     const eventText = { easy: '돌발 사건 1번, 되감기 무제한, 연말 빵값을 막대로 보여줌', normal: '돌발 사건 2번, 되감기 3번, 빵값이 오를지 내릴지만 알려줌', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번, 예상 없이 거리의 단서만 보임' };
     function draw(focusId) {
@@ -100,8 +102,8 @@
           s.rankYear === 1 && s.rank > 1 && h('p', { class: 'unlock' }, S.RANKS[s.rank].unlock)),
         h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : o.quiet ? '조용한 해' : '평상시'}`), h('p', {}, o.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
         h('fieldset', {}, h('legend', {}, '난이도'), Object.entries(S.DIFF).map(([id, d]) => h('label', { class: 'pick' },
-          h('input', { type: 'radio', name: 'diff', id: 'd-' + id, checked: id === diff, onchange: () => { diff = id; picked = []; draw('d-' + id); } }),
-          h('span', {}, h('b', {}, `${d.name} · 성공하면 별 ${d.stars}개`), h('br'), h('span', { class: 'dim' }, `공약 ${d.pledges}개, ${eventText[id]}`))))),
+          h('input', { type: 'radio', name: 'diff', id: 'd-' + id, checked: id === diff, disabled: locked(id), onchange: () => { diff = id; picked = []; draw('d-' + id); } }),
+          h('span', {}, h('b', {}, `${d.name} · 성공하면 별 ${d.stars}개`), h('br'), h('span', { class: 'dim' }, locked(id) ? `${s.rank < 3 ? '승진을' : '완주를'} 정하는 마지막 별은 "중"이나 "상"에서 받아야 합니다.` : `공약 ${d.pledges}개, ${eventText[id]}`))))),
         h('fieldset', {}, h('legend', {}, `지킬 공약 ${need}개`), Object.keys(S.PLEDGES).map(id => h('label', { class: 'pick' },
           h('input', { type: need === 1 ? 'radio' : 'checkbox', name: 'pledge', id: 'p-' + id, checked: picked.includes(id), disabled: diff === 'hard' || (need > 1 && picked.length >= need && !picked.includes(id)),
             onchange: e => { picked = need === 1 ? [id] : e.target.checked ? [...picked, id] : picked.filter(x => x !== id); draw('p-' + id); } }),

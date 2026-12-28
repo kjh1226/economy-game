@@ -230,7 +230,9 @@
     news(s, `${s.year}년 차가 시작됐어요. 공약: ${pledges.map(p => PLEDGES[p].name).join(', ')}`);
     return s;
   }
+  const tooEasy = (s, difficulty) => difficulty === 'easy' && s.stars + DIFF.easy.stars >= T.starsToPromote; // 승진을 정하는 마지막 별은 "중"이나 "상"에서만 받는다
   function checkPledgeChoice(s, difficulty, pledges) {
+    if (tooEasy(s, difficulty)) return '마지막 별은 난이도 "중"이나 "상"에서 받아야 해요.';
     const n = DIFF[difficulty].pledges;
     if (new Set(pledges).size !== n) return `공약을 ${n}개 골라주세요.`;
     if (n < 3 && s.lastPledges.length && pledges.every(p => s.lastPledges.includes(p))) return '작년에 고르지 않은 공약을 1개 이상 넣어주세요.';
@@ -738,7 +740,7 @@
   }
   const clone = s => JSON.parse(JSON.stringify(s));
 
-  const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
+  const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, tooEasy, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
     policyBlock, busiest, tamed, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, bankGoal, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
     breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall, loanRange, setLoan, strained };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
