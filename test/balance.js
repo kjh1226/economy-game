@@ -16,7 +16,21 @@ function careful(s, c) { // 단서만 보고 결정한다
   if (c.kind === 'rescue') return /밀린 적이 있음/.test(t) ? 'no' : 'alt';
   if (c.kind === 'resident') return 'full';
   if (/한산|사채/.test(t)) return 'no';
-  return c.alt === 'fixed' && s.turn && s.turn.id === 'hike' ? 'alt' : 'full';
+  return 'full';
+}
+// 2직급부터 통보에 대비한다: 금리가 오를 것 같으면 버티기 어려운 가게만 고정으로, 내릴 것 같으면 튼튼한 가게만 고정으로
+const mostly = c => c.kind !== 'rescue' && c.kind !== 'spec';
+const heading = s => { const o = S.omen(s); return o && o.heard && o.dir !== 'flat' ? o.dir : s.month < 8 ? { hot: 'up', cold: 'down' }[s.nation] || 'flat' : 'flat'; };
+function choose(s, c) {
+  if (c.kind === 'maturity' && s.vault < 7500 && /넉넉/.test(c.clueText.join(' '))) return 'no';
+  const a = careful(s, c); if (!S.tied(s) || a !== 'full' || !mostly(c)) return a;
+  const r = S.rateRisk(s, c), thin = !r || r.after < 20, way = heading(s);
+  return way === 'up' ? (thin ? 'alt' : 'full') : way === 'down' ? (thin ? 'full' : 'alt') : thin ? 'alt' : 'full';
+}
+const always = a => (s, c) => { const k = c.kind === 'maturity' && s.vault < 7500 && /넉넉/.test(c.clueText.join(' ')) ? 'no' : careful(s, c); return k === 'full' && mostly(c) && S.tied(s) ? a : k; };
+function spread(s) { // 위험한 가게가 있으면 내 몫을 줄이고, 재산이 줄고 있으면 늘린다
+  if (!S.tied(s)) return steer(s);
+  const n = S.shaky(s).filter(S.floating).length; return s.baseRate + (n > 1 ? 1 : n ? 1.5 : S.equity(s) < s.base.equity ? 2.5 : 2);
 }
 function steer(s) { // 줄이 길어지면 값이 오르기 전에 미리 금리를 움직인다
   const x = s.shops[0], gap = x.price / s.base.price - 1;
@@ -32,9 +46,10 @@ function usePolicy(s) {
   go('refi');
   if (s.month >= 5 && S.busiest(s) && S.busiest(s).id === 'bakery' && S.busiest(s).ratio > 1.12) go('gear'); // 일찍 쓰면 금리를 못 올려 이자 수입이 준다
   if (s.turn && s.turn.id === 'hike' && s.month >= 3) go('convert');
+  if (s.nation === 'hot' && s.month <= 6 && S.shaky(s, 2).length >= 2) go('convert');
   if (s.premium > 1.12) go('ltv');
 }
-const pick = s => ['special', 'refi', s.turn0 === 'hike' ? 'convert' : s.rank === 3 ? 'ltv' : 'gear'];
+const pick = s => ['special', 'refi', s.rank === 2 || s.turn0 === 'hike' ? 'convert' : s.rank === 3 ? 'ltv' : 'gear'];
 const bots = {
   '아무것도 안 함': {},
   '모두 거절': { card: () => 'no' },
@@ -42,10 +57,10 @@ const bots = {
   '모두 승낙+저금리': { card: () => 'full', rate: () => 3 },
   '단서만 봄': { card: careful },
   '금리도 조절': { card: careful, rate: steer, dep },
-  '정책까지 활용': { card: careful, rate: steer, dep, pick, policy: usePolicy },
+  '정책까지 활용': { card: choose, rate: spread, dep, pick, policy: usePolicy },
 };
 function year(s, bot, diff, pledges) {
-  s.turn0 = S.outlook(s).turn; S.startYear(s, diff, pledges || ALL, bot.pick ? bot.pick(s) : []);
+  s.turn0 = S.outlook(s).turn; S.startYear(s, diff, pledges || S.pledgeList(s), bot.pick ? bot.pick(s) : []);
   while (!s.ended && !s.dead) {
     if (bot.rate) S.setLoan(s, bot.rate(s)); // 사람처럼 달마다 한 번 결정하고 마감한다
     if (bot.dep && s.depUnlocked) s.depRate = bot.dep(s);
@@ -87,6 +102,16 @@ for (const name of ['단서만 봄', '금리도 조절', '정책까지 활용'])
   }
   console.log(`${name}: 9번 안에 총괄 은행장 완주 ${p(clear)}%, 평균 ${(years / (clear || 1)).toFixed(1)}년`);
   for (const k of Object.keys(box).sort()) { const b = box[k]; console.log(`   ${k.padEnd(16)} n=${String(b[0]).padStart(4)}  ${p(b[1], b[0])} / ${p(b[2], b[0])} / ${p(b[3], b[0])}`); }
+}
+console.log('\n[2직급] "중" 공약 2개로 4년: 별 받는 해 / 흔들리지 않는 마을 / 튼튼한 은행 / 파산(%)');
+{
+  const base = bots['정책까지 활용'], starts = [], n1 = { rate: s => half(Math.max(3, Math.min(9, 5 + (s.shops[0].ratio - 1.08) * S.T.k1 + (s.shops[0].price / s.base.price - 1.03) * S.T.k2))), dep: s => half(2 + (s.vault < 5000 ? 1 : 0)) };
+  for (let i = 0; starts.length < N && i < N * 2; i++) { const s = S.newTown(seed(i)); for (let y = 0; y < 9 && s.rank < 2; y++) { const snap = S.clone(s); if (year(s, bots['금리도 조절'], 'normal', ['jobs', 'bank']).stars) S.finishYear(s); else { Object.assign(s, snap); s.seed += 101; } } if (s.rank === 2) starts.push(s); }
+  for (const [name, bot] of Object.entries({ '1직급 방법 그대로': { card: careful, ...n1 }, '늘 변동금리': { ...base, card: always('full') }, '늘 고정금리': { ...base, card: always('alt') }, '통보에 대비': base })) {
+    let n = 0, stars = 0, dead = 0; const ok = { steady: [0, 0], bank: [0, 0], jobs: [0, 0] };
+    for (const st of starts) { const s = S.clone(st); for (let y = 0; y < 4 && s.rank === 2; y++) { const snap = S.clone(s), j = year(s, bot, 'normal', [['jobs', 'steady'], ['steady', 'bank']][y % 2]); n++; if (j.stars) stars++; if (s.dead) dead++; j.result.forEach(r => { ok[r.id][1]++; if (r.ok) ok[r.id][0]++; }); if (j.stars) S.finishYear(s); else { Object.assign(s, snap); s.seed += 101; } } }
+    console.log(`${name.padEnd(10)}\t${p(stars, n)} / ${p(...ok.steady)} / ${p(...ok.bank)} / ${p(dead, n)}`);
+  }
 }
 console.log('\n[투기 대출] 3직급에 막 올라온 마을에서 6년까지: 한 해에 받는 별 / 셋다 / 튼튼한 은행 / 파산(%)');
 {

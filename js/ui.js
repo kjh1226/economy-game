@@ -49,7 +49,7 @@
   }
   function forget() { try { localStorage.removeItem(SAVE); } catch (e) { /* 저장이 막혀 있으면 지울 것도 없다 */ } }
   function resume(d) {
-    s = d.s; snaps = d.snaps || {}; for (const t of [s, ...Object.values(snaps)]) if (t.monthRate === undefined) t.monthRate = t.loanRate; // 금리 제한이 없던 때의 저장
+    s = d.s; snaps = d.snaps || {}; for (const t of [s, ...Object.values(snaps)]) { if (t.monthRate === undefined) t.monthRate = t.loanRate; S.adopt(t); } // 예전 규칙으로 하던 저장
     rewinds = d.rewinds || 0; ghost = d.ghost || null; reason = null;
     if (d.view === 'setup') setup(d.choice);
     else if (d.view === 'result') finish();
@@ -89,26 +89,26 @@
   function setup(keep) {
     view = 'setup'; keep = keep || null;
     const locked = id => S.tooEasy(s, id);
-    let diff = keep ? keep.diff : 'easy', picked = keep ? keep.pledges : [], slots = keep ? keep.slots : [];
+    let diff = keep ? keep.diff : 'easy', picked = keep ? keep.pledges.filter(p => S.pledgeList(s).includes(p)) : [], slots = keep ? keep.slots : [];
     if (locked(diff)) { diff = 'normal'; picked = []; }
     const o = S.outlook(s), list = S.policyList(s), box = h('div', { class: 'setup' });
-    const eventText = { easy: '돌발 사건 1번, 되감기 무제한, 연말 빵값을 막대로 보여줌', normal: '돌발 사건 2번, 되감기 3번, 빵값이 오를지 내릴지만 알려줌', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번, 예상 없이 거리의 단서만 보임' };
+    const tied = S.tied(s), sky = tied ? S.NATION[S.nation(s).mood] : null, eventText = tied ? { easy: '돌발 사건 1번, 되감기 무제한, 금리가 오르면 위험해질 가게의 이름을 알려줌', normal: '돌발 사건 2번, 되감기 3번, 위험해질 가게가 몇 곳인지만 알려줌', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번, 거리의 단서만 보임' } : { easy: '돌발 사건 1번, 되감기 무제한, 연말 빵값을 막대로 보여줌', normal: '돌발 사건 2번, 되감기 3번, 빵값이 오를지 내릴지만 알려줌', hard: '돌발 사건 3번, 소문으로만 예고, 되감기 1번, 예상 없이 거리의 단서만 보임' };
     function draw(focusId) {
-      const need = S.DIFF[diff].pledges; if (diff === 'hard') picked = Object.keys(S.PLEDGES);
+      const need = S.DIFF[diff].pledges; if (diff === 'hard') picked = S.pledgeList(s);
       choice = { diff, pledges: picked, slots }; save();
       const err = S.checkPledgeChoice(s, diff, picked) || (slots.length < 3 ? `정책을 ${3 - slots.length}개 더 골라주세요.` : null);
       box.replaceChildren(
         h('header', {}, h('h1', { tabindex: '-1' }, `${s.year}년 차 준비`), h('p', {}, `${S.RANKS[s.rank].name} · 신뢰 별 ${starText(s.stars)} · 별 3개를 모으면 ${s.rank < 3 ? '승진' : '완주'}합니다.`), noSave && h('p', { class: 'bad' }, '이 브라우저에서는 저장이 막혀 있습니다. 탭을 닫으면 진행이 사라집니다.'),
           s.rankYear === 1 && s.rank > 1 && h('p', { class: 'unlock' }, S.RANKS[s.rank].unlock)),
-        h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : o.quiet ? '조용한 해' : '평상시'}`), h('p', {}, o.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
+        h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : o.quiet ? '조용한 해' : '평상시'}`), h('p', {}, o.text), sky && h('p', {}, h('b', {}, `나라 경기: ${sky.name} `), sky.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
         h('fieldset', {}, h('legend', {}, '난이도'), Object.entries(S.DIFF).map(([id, d]) => h('label', { class: 'pick' },
           h('input', { type: 'radio', name: 'diff', id: 'd-' + id, checked: id === diff, disabled: locked(id), onchange: () => { diff = id; picked = []; draw('d-' + id); } }),
           h('span', {}, h('b', {}, `${d.name} · 성공하면 별 ${d.stars}개`), h('br'), h('span', { class: 'dim' }, locked(id) ? `${s.rank < 3 ? '승진을' : '완주를'} 정하는 마지막 별은 "중"이나 "상"에서 받아야 합니다.` : `공약 ${d.pledges}개, ${eventText[id]}`))))),
-        h('fieldset', {}, h('legend', {}, `지킬 공약 ${need}개`), Object.keys(S.PLEDGES).map(id => h('label', { class: 'pick' },
+        h('fieldset', {}, h('legend', {}, `지킬 공약 ${need}개`), S.pledgeList(s).map(id => h('label', { class: 'pick' },
           h('input', { type: need === 1 ? 'radio' : 'checkbox', name: 'pledge', id: 'p-' + id, checked: picked.includes(id), disabled: diff === 'hard' || (need > 1 && picked.length >= need && !picked.includes(id)),
             onchange: e => { picked = need === 1 ? [id] : e.target.checked ? [...picked, id] : picked.filter(x => x !== id); draw('p-' + id); } }),
           h('span', {}, h('b', {}, S.PLEDGES[id].name + (s.lastPledges.includes(id) ? ' (작년 공약)' : '')), h('br'), h('span', { class: 'dim' }, ruleOf(id, s))))),
-          h('p', { class: 'dim' }, `10~12월 평균으로 판정합니다. 은행의 본업인 새 대출을 ${S.T.minLoans}건 이상 해야 별을 받습니다.`)),
+          h('p', { class: 'dim' }, `10~12월 평균으로 판정합니다. ${tied ? '"흔들리지 않는 마을"만 한 해 내내 살핍니다. ' : ''}은행의 본업인 새 대출을 ${S.T.minLoans}건 이상 해야 별을 받습니다.`)),
         h('fieldset', { class: 'wide' }, h('legend', {}, `책상에 올릴 정책 (${slots.length}/3)`), h('p', { class: 'dim' }, '올해 원하는 때에 한 번씩 쓸 수 있습니다. 전망을 보고 고르세요.'),
           h('div', { class: 'policies' }, list.map(id => { const P = S.POLICIES[id], on = slots.includes(id);
             return h('button', { class: 'policy', id: 'c-' + id, 'aria-pressed': String(on), disabled: !on && slots.length >= 3, onclick: () => { slots = on ? slots.filter(x => x !== id) : [...slots, id]; draw('c-' + id); } },
@@ -158,33 +158,43 @@
     el.dex = h('button', { onclick: openDex });
     el.top.replaceChildren(el.date, h('div', { class: 'bar' }, el.fill), el.cash, el.mood, el.rank, el.dex);
   }
+  const gripeText = k => S.gripes(s).slice(0, k).map(([t, n]) => `${t} ${n}명`).join(', '); // 불만인 이유와 사람 수
+  const noticing = () => !!s.notice && !s.notice.seen && !closing; // 통보를 읽는 동안도 마찬가지
   const reviewing = () => s.month === 6 && !s.reviewed; // 6월 점검을 읽는 동안은 마감할 수 없다
   function drawTop() {
     el.date.textContent = `${s.year}년 차 ${s.month}월`;
     el.rank.textContent = `${S.RANKS[s.rank].name} ${starText(s.stars)}`; el.dex.textContent = dexCount();
-    const t = msg || (reviewing() ? '상반기 점검이 왔습니다. 책상을 봐주세요.' : closing ? `${closing.month}월이 지나갑니다...` : ''); if (el.state.textContent !== t) el.state.textContent = t;
-    const n = S.mood(s); el.mood.textContent = `민심 ${n}/${s.residents.length}명`; el.mood.className = 'purse' + (S.sour(s) ? ' bad' : '');
+    const t = (noticing() ? '중앙은행 통보가 왔습니다. 책상을 봐주세요.' : msg) || (reviewing() ? '상반기 점검이 왔습니다. 책상을 봐주세요.' : closing ? `${closing.month}월이 지나갑니다...` : ''); if (el.state.textContent !== t) el.state.textContent = t;
+    const n = S.mood(s); el.mood.replaceChildren(`민심 ${n}/${s.residents.length}명`, gripeText(2) && h('small', {}, ` · ${gripeText(2)}`)); el.mood.className = 'purse' + (S.sour(s) ? ' bad' : '');
     el.fill.style.width = `${((s.month - 1) * 4 + s.week) / 48 * 100}%`;
+  }
+  const policyKey = () => `${s.depUnlocked}/${s.baseRate}`; // 예금금리가 열리거나 기준금리가 바뀌면 다이얼을 다시 만든다
+  function drawBase() { // 기준금리 + 가산금리 = 대출금리
+    el.base.hidden = !S.tied(s); if (!S.tied(s)) return;
+    el.base.replaceChildren(`기준금리 ${S.pct(s.baseRate)} + 내 몫 ${S.pct(S.spreadOf(s))}`, h('br'), h('strong', {}, `= 대출금리 ${S.pct(s.loanRate)}`));
   }
   function buildPolicy() { // 다이얼은 돌리는 중 사라지면 안 되므로 한 번만 만든다
     const dial = (id, name, key, min, max, hint, under) => {
-      const loan = key === 'loanRate', turn = () => Art.dial(s[key], min, max, loan ? S.loanRange(s) : null), out = h('b', {}, s[key].toFixed(1) + '%'), face = svg('dial', turn()), note = h('p', { class: 'dim' }, hint);
+      const loan = key === 'loanRate', add = loan && S.tied(s), off = () => add ? s.baseRate : 0; // 2직급부터 다이얼은 가산금리만 정한다
+      const val = () => s[key] - off(), show = () => val().toFixed(1) + (add ? '%p' : '%'), turn = () => Art.dial(val(), min, max, loan ? S.loanRange(s).map(v => v - off()) : null), out = h('b', {}, show()), face = svg('dial', turn()), note = h('p', { class: 'dim' }, hint);
       if (loan) { el.loanHint = note; el.turnLoan = () => { face.innerHTML = turn(); }; }
       return h('div', { class: 'knob' }, h('label', { for: id }, name + ' ', out), face,
-        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(s[key]), onchange: save, oninput: e => { const v = +e.target.value, free = loan ? S.setLoan(s, v) : (s[key] = v, true); if (!free) e.target.value = String(s[key]); out.textContent = s[key].toFixed(1) + '%'; face.innerHTML = turn(); drawMoney(); drawForecast(!free); if (reviewing()) drawReview(); } }), under, note);
+        h('input', { type: 'range', id, min: String(min), max: String(max), step: '0.5', value: String(val()), onchange: save, oninput: e => { const v = +e.target.value, free = loan ? S.setLoan(s, v + off()) : (s[key] = v, true); if (!free) e.target.value = String(val()); out.textContent = show(); drawBase(); face.innerHTML = turn(); drawMoney(); drawForecast(!free); if (reviewing()) drawReview(); else if (add && !noticing()) drawCards(); } }), under, note);
     };
-    el.depShown = s.depUnlocked; el.policy.className = 'paperbox';
+    el.policyShown = policyKey(); el.policy.className = 'paperbox';
     el.base = h('p', { class: 'base' }); el.forecast = h('div', { class: 'forecast' });
     el.policy.replaceChildren(h('h2', {}, '금리 다이얼'), el.base, h('div', { class: 'knobs' },
-      dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, LOAN_HINT, el.forecast),
+      S.tied(s) ? dial('loan', '내 가산금리', 'loanRate', 0, S.T.spreadMax, SPREAD_HINT, el.forecast) : dial('loan', '대출금리', 'loanRate', S.T.loanMin, S.T.loanMax, LOAN_HINT, el.forecast),
       s.depUnlocked ? dial('dep', '예금금리', 'depRate', S.T.depMin, S.T.depMax, '올리면 예금이 들어오지만, 이자도 더 나갑니다.') : h('p', { class: 'dim' }, '예금금리는 3월이나 금고가 줄어들 때 열립니다.')));
   }
   const wons = (a, b) => a === b ? `${a.toLocaleString('ko-KR')}원` : `${a.toLocaleString('ko-KR')}~${b.toLocaleString('ko-KR')}원`;
   const riskText = f => { const band = `${s.pledges.includes('price') ? '공약' : '안정'} 범위`;
     return { low: `${band}보다 쌉니다`, high: `${band}를 넘습니다`, both: '아직 어느 쪽으로든 갈 수 있습니다', maybeHigh: `${band}를 넘을 수 있습니다`, maybeLow: `${band} 아래로 내려갈 수 있습니다` }[f.risk] || `${band} 안입니다`; };
+  const SPREAD_HINT = '내리면 변동금리 가게가 숨을 돌리지만, 은행이 버는 몫이 줄어듭니다.';
   const LOAN_HINT = '내리면 빌리러 오고, 올리면 변동금리 가게가 힘들어집니다.';
   function loanHint(f, capped, quiet) { // 한 줄만 보여준다. 금리 숫자 대신 마을에서 벌어지는 일을 말한다
-    if (capped) return `대출금리는 한 달에 ${S.T.loanStep}%p까지만 바꿀 수 있습니다.`;
+    if (capped) return `${S.tied(s) ? '가산금리' : '대출금리'}는 한 달에 ${S.T.loanStep}%p까지만 바꿀 수 있습니다.`;
+    if (S.tied(s)) return SPREAD_HINT;
     if (quiet) return LOAN_HINT;
     if (f && f.short) return '이대로면 빵집이 직원을 내보내 빵이 모자랍니다. 손님이 줄어도 값은 덜 내려갑니다.';
     return S.strained(s) ? '이자가 부담스러워 빌리러 오는 가게가 줄고, 주민들도 지갑을 닫습니다.' : LOAN_HINT;
@@ -197,7 +207,21 @@
     if (el.forecast.dataset.key === key) return; el.forecast.dataset.key = key;
     el.forecast.replaceChildren(h('p', {}, h('b', {}, '은행 앞 풍경')), svg('signs', Art.signs(v)), h('p', { class: 'dim' }, '밀가루가 적으면 빵이 모자라고, 상담 줄이 길면 돈 빌릴 가게가 많고, 인출 줄이 길면 예금이 빠집니다. ' + lagText()));
   }
+  function nextNotice() { // 다음 통보 한 줄. 소문만 듣는 난이도에서는 방향을 말하지 않는다
+    const o = S.omen(s); if (!o) return '올해 통보는 모두 끝났습니다.';
+    const known = o.heard && S.DIFF[s.difficulty].notice !== 'rumor';
+    return `다음 통보는 ${o.at}월입니다.` + (known ? ` ${{ up: '금리가 오를 것 같습니다.', down: '금리가 내릴 것 같습니다.', flat: '금리는 그대로일 것 같습니다.' }[o.dir]}` : '');
+  }
+  function drawGuard(capped) { // 2직급부터: 연말 빵값 대신, 금리가 오르면 어디가 흔들릴지 보여준다
+    const hint = loanHint(null, capped); if (el.loanHint.textContent !== hint) el.loanHint.textContent = hint; el.turnLoan();
+    const now = S.shaky(s), more = S.shaky(s, 1).filter(x => !now.includes(x)), names = l => l.map(x => x.name).join(', '), bar = viewOf() === 'bar';
+    el.forecast.dataset.key = '';
+    el.forecast.replaceChildren(h('p', {}, nextNotice()), ...(viewOf() === 'signs' ? [h('p', { class: 'dim' }, '가게 간판 옆 화살표는 변동금리, 자물쇠는 고정금리 빚입니다.')] : [
+      h('p', {}, '기준금리가 1%p 더 오르면'), h('p', { class: more.length ? 'bad' : 'good' }, h('b', { class: 'wrap' }, more.length ? (bar ? `${names(more)} 적자` : `가게 ${more.length}곳이 적자`) : '새로 적자가 될 가게 없음')),
+      now.length > 0 && h('p', { class: 'bad' }, bar ? `이대로면 적자: ${names(now)}` : `이대로면 적자인 가게 ${now.length}곳`)]).filter(Boolean));
+  }
   function drawForecast(capped) { // 지금 금리를 그대로 두면 연말 빵값이 어디쯤일까
+    if (S.tied(s)) { drawGuard(capped); return; }
     if (viewOf() === 'signs') { drawSigns(capped); return; }
     const f = Plan.forecast(s), hint = loanHint(f, capped); if (el.loanHint.textContent !== hint) el.loanHint.textContent = hint; el.turnLoan();
     if (!f) { el.forecast.replaceChildren(h('p', {}, '빵집이 문을 닫아 빵값을 예상할 수 없습니다.')); return; }
@@ -209,15 +233,15 @@
       h('p', { class: f.risk ? 'bad' : 'good' }, riskText(f)), h('p', { class: 'dim' }, `초록 칸은 ${wons(f.safe[0], f.safe[1])}, 검은 선은 지금 빵값입니다. ` + lagText()));
   }
   function drawReview() {
-    const r = Plan.review(s, snaps[1]), view = viewOf(), f = view === 'signs' ? null : Plan.forecast(s), v = Plan.survey(s), m = S.metrics(s), pc = v => v.toFixed(1) + '%';
-    const now = { jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (!f ? '' : view === 'bar' ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : `. 연말에는 ${trendText(f)}`) };
+    const r = Plan.review(s, snaps[1]), view = viewOf(), tied = S.tied(s), what = r.name || (tied ? '가산금리' : '대출금리'), f = view === 'signs' || tied ? null : Plan.forecast(s), v = Plan.survey(s), m = S.metrics(s), pc = v => v.toFixed(1) + (tied ? '%p' : '%');
+    const now = { steady: shakenText(), jobs: `${m.jobs}명 일함`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}`, price: `지금 ${m.bread.toLocaleString('ko-KR')}원` + (!f ? '' : view === 'bar' ? `, 연말 예상 ${wons(f.wonLo, f.wonHi)}` : `. 연말에는 ${trendText(f)}`) };
     el.cards.replaceChildren(h('section', { class: 'doc review', 'aria-label': '상반기 점검' }, h('h3', {}, '상반기 점검'),
-      h('p', {}, r.moved ? `올해 대출금리: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 대출금리를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
+      h('p', {}, r.moved ? `올해 ${what}: ${r.moves.map(v => `${v.m}월 ${pc(v.from)} → ${pc(v.to)}`).join(', ')}` : r.rows || r.say ? `올해 ${what}를 ${pc(r.from)}로 그대로 두었습니다.` : '이 해는 금리 기록이 없어 비교는 내년부터 보여드립니다.'),
       r.say && (view === 'bar' || (view === 'trend' && !r.rows)) && h('p', { class: 'lesson' }, r.say),
-      view === 'trend' && r.words && [h('p', {}, h('b', {}, r.moved ? `금리를 계속 ${pc(r.other)}로 둔 마을과 견주면` : `연초에 금리를 ${pc(r.other)}로 바꾼 마을과 견주면`)), h('table', {}, h('tbody', {}, r.words.map(([n, t]) => h('tr', {}, h('th', {}, n), h('td', {}, t)))))],
+      view === 'trend' && r.words && [h('p', {}, h('b', {}, r.moved ? `${what}를 계속 ${pc(r.other)}로 둔 마을과 견주면` : `연초에 ${what}를 ${pc(r.other)}로 바꾼 마을과 견주면`)), h('table', {}, h('tbody', {}, r.words.map(([n, t]) => h('tr', {}, h('th', {}, n), h('td', {}, t)))))],
       view === 'signs' && [h('p', {}, h('b', {}, `가게 주인 ${v.total}명에게 물었습니다`)), h('table', {}, h('tbody', {}, [['요즘 장사', `잘된다 ${v.good}명, 그저 그렇다 ${v.soso}명, 어렵다 ${v.bad}명`], ['앞으로 값을', `올리겠다 ${v.raise}명, 그대로 두겠다 ${v.total - v.raise - v.cut}명, 내리겠다 ${v.cut}명`]].map(([n, t]) => h('tr', {}, h('th', {}, n), h('td', {}, t)))))],
       view === 'bar' && r.rows && h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '지금 마을'), h('th', {}, r.moved ? `계속 ${pc(r.other)}였다면` : `연초에 ${pc(r.other)}로 바꿨다면`))), h('tbody', {}, r.rows.map(([n, a, b]) => h('tr', {}, h('th', {}, n), h('td', {}, a), h('td', {}, b))))),
-      view !== 'signs' && r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, 대출금리만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
+      view !== 'signs' && r.rows && h('p', { class: 'dim' }, '대출과 정책 결정은 똑같이 하고, ' + what + '만 바꿔 다시 돌려본 결과입니다.' + (r.skipped ? ` 그 마을에서는 금고가 모자라거나 받을 사람이 없어 ${r.skipped}건을 빌려주지 못했습니다.` : '')),
       h('ul', { class: 'pledges' }, s.pledges.map(p => { const ok = S.meets(s, p, m); return h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), S.PLEDGES[p].name, h('div', { class: 'dim' }, now[p])); })),
       s.pledges.includes('price') && h('p', {}, '물가 공약은 10~12월 평균으로 따집니다. 금리로 빵값을 옮기려면 7월까지는 움직여야 합니다.'),
       h('button', { class: 'main', id: 'review-ok', onclick: () => { s.reviewed = true; msg = ''; draw(); save(); } }, '점검 마치기')));
@@ -229,10 +253,11 @@
     el.money.replaceChildren(h('h2', {}, '금고 장부'), svg('safe', Art.safe(s)), h('p', { class: 'cash' + (s.vault < 3000 ? ' bad' : '') }, S.money(s.vault)), h('dl', { class: 'nums' },
       row('빌려준 돈', S.money(L)), row('그중 변동금리', `${L ? Math.round(S.varTotal(s) / L * 100) : 0}%`), row('주민 예금', S.money(s.deposits)), s.bond ? row('갚을 은행채', S.money(s.bond), 'bad') : null,
       row('받는 이자(월)', S.money(S.monthlyIn(s))), row('주는 이자(월)', S.money(S.monthlyOut(s))), row('재산, 연초보다', signed(diff), diff >= 0 ? 'good' : 'bad')));
-    el.base.textContent = s.rank >= 2 ? `중앙은행 기준금리 ${S.pct(s.baseRate)}` : ''; el.base.hidden = s.rank < 2;
+    drawBase();
   }
+  const shakenText = () => { const l = s.shaken || [], last = l[l.length - 1]; return l.length ? `${last.m}월 ${last.shop} ${last.what}` + (l.length > 1 ? ` 등 ${l.length}번` : '') : '흔들린 가게 없음'; };
   function drawPledges() {
-    const m = S.metrics(s), now = { jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}` };
+    const m = S.metrics(s), now = { steady: shakenText(), jobs: `${m.jobs}명 일함`, price: `빵값 ${m.bread.toLocaleString('ko-KR')}원 (${((m.price / s.base.price - 1) * 100).toFixed(1)}%)`, bank: `연초보다 ${signed(m.equity - s.base.equity)}${goalText()}` };
     const line = (ok, name, rule, cur) => h('li', {}, h('b', { class: ok ? 'good' : 'bad' }, ok ? '지키는 중 ' : '기준 밖 '), name, h('div', { class: 'dim' }, rule), h('div', {}, cur));
     el.pledges.className = 'paperbox';
     el.pledges.replaceChildren(h('h2', {}, `공약 (난이도 ${S.DIFF[s.difficulty].name})`), h('ul', { class: 'pledges' }, s.pledges.map(p => line(S.meets(s, p, m), S.PLEDGES[p].name, ruleOf(p, s), '지금 ' + now[p])),
@@ -253,15 +278,38 @@
   function drawScene() { const x = el.scene.scrollLeft, f = document.activeElement, key = el.scene.contains(f) && f.dataset.shop ? [f.dataset.shop, f.dataset.k] : null; el.scene.innerHTML = Art.street(s); el.scene.scrollLeft = x; if (key) el.scene.querySelector(`[data-shop="${key[0]}"][data-k="${key[1]}"]`)?.focus({ preventScroll: true }); }
   function drawReason() {
     const who = reason && reason.k === 'talk' ? reason.shop.slice(4) : null, v = who && Talk.talk(s, who, reason.turn);
-    const x = reason && !who && S.shopOf(s, reason.shop), name = { price: '가격', staff: x && x.open ? '직원' : '폐업', queue: '손님', flag: '전단지' };
+    const x = reason && !who && S.shopOf(s, reason.shop), name = { price: '가격', staff: x && x.open ? '직원' : '폐업', queue: '손님', flag: '전단지', rate: '빚' };
     el.reason.className = v ? 'talking' : '';
     el.reason.replaceChildren(...(v ? [svg('portrait', Art.portrait(who, !v.happy)), h('div', {}, h('p', {}, h('b', {}, who + ' '), `"${v.say}"`), v.hint && h('p', { class: 'dim' }, h('b', {}, '힌트 '), v.hint)),
-      h('p', { class: 'mood' }, `민심 ${S.mood(s)}/${s.residents.length}명 만족`, h('br'), v.more && h('span', { class: 'dim' }, '한 번 더 누르면 다른 이야기'))]
-      : x ? [h('b', {}, `${x.name} ${name[reason.k]} `), x.why[reason.k] || '지금은 특별한 일이 없어요.', h('span', { class: 'dim' }, x.open ? ` · 직원 ${x.staff}명${x.extra ? ', 기계 있음' : ''} · 빚 ${S.money(S.debt(x))}` : '')]
+      h('p', { class: 'mood' }, `민심 ${S.mood(s)}/${s.residents.length}명 만족`, h('br'), gripeText(3) && h('span', { class: 'dim' }, gripeText(3)), gripeText(3) && h('br'), v.more && h('span', { class: 'dim' }, '한 번 더 누르면 다른 이야기'))]
+      : x ? [h('b', {}, `${x.name} ${name[reason.k]} `), (reason.k === 'rate' ? rateText(x) : x.why[reason.k]) || '지금은 특별한 일이 없어요.', h('span', { class: 'dim' }, x.open ? ` · 직원 ${x.staff}명${x.extra ? ', 기계 있음' : ''} · 빚 ${S.money(S.debt(x))}` : '')]
         : [h('span', { class: 'dim' }, '주민을 누르면 마을 이야기를 들려줍니다. 가격표, 창문, 줄을 누르면 왜 변했는지 알려줍니다.')]));
   }
+  function rateText(x) {
+    const L = x.loans, sum = f => L.filter(f).reduce((a, l) => a + l.p, 0), v = sum(l => l.fix === null), w = sum(l => l.fix !== null);
+    return [v && `변동금리로 ${S.money(v)}을 빌렸습니다. 기준금리나 가산금리가 바뀌면 부담도 바로 바뀝니다.`, w && `고정금리로 ${S.money(w)}을 빌렸습니다. 금리가 올라도 그대로입니다.`].filter(Boolean).join(' ');
+  }
+  function drawNotice() { // 통보 날: 가장 큰 문제 하나를 크게, 가게마다 달라진 이자는 그 아래에
+    const n = s.notice, up = n.d > 0, hit = n.shops.filter(x => x.newRisk), net = Math.round(n.got - n.paid), names = l => l.map(x => x.name).join(', '), won = v => `${v > 0 ? '+' : v < 0 ? '-' : ''}${S.money(Math.abs(Math.round(v)))}`;
+    const [head, body, tone] = up
+      ? hit.length ? [`${S.josa(names(hit), '이', '가')} 이자를 버티기 어렵습니다`, '다음 달에도 적자면 직원을 내보냅니다. 가산금리를 내리면 이자가 바로 줄어듭니다.' + (n.slump ? ' 거리는 한산하지만, 중앙은행은 나라 전체를 보고 올렸습니다.' : ''), 'bad']
+        : net < -10 ? [`은행이 매달 ${S.money(-net)}씩 덜 법니다`, '예금이자는 올랐는데, 고정금리로 빌려준 돈의 이자는 그대로입니다. 가게들은 덕분에 안전합니다.', 'bad']
+          : n.slump ? ['마을은 한산한데 금리가 올랐습니다', '중앙은행은 우리 마을이 아니라 나라 전체의 물가를 봅니다. 새로 위험해진 가게는 없습니다.', 'bad']
+            : ['이번 인상은 무사히 넘겼습니다', '새로 위험해진 가게가 없습니다.', 'good']
+      : net < -10 ? [`은행이 매달 ${S.money(-net)}씩 덜 법니다`, '변동금리 이자가 예금이자보다 더 많이 줄었습니다. 가게들은 숨을 돌립니다.', 'bad']
+        : ['변동금리 가게가 숨을 돌립니다', '고정금리로 빌린 가게는 내린 금리의 혜택을 받지 못합니다.', 'good'];
+    el.cards.replaceChildren(h('section', { class: 'doc notice', 'aria-label': '중앙은행 통보' },
+      h('p', { class: 'kind' }, `중앙은행 통보 · ${n.month}월`), h('p', { class: 'jump ' + (up ? 'bad' : 'good') }, `기준금리 ${S.pct(n.old)} → ${S.pct(n.now)}`),
+      h('h3', { class: tone }, head), h('p', {}, body),
+      h('div', { class: 'faces' }, n.shops.filter(x => x.debt > 0).map(x => h('div', { class: x.newRisk ? 'risk' : null }, svg('portrait', Art.portrait(x.id, up && x.more > 1)), h('b', {}, x.name), h('span', { class: 'lockline' }, svg('mark', Art.mark(x.floating ? (up ? 'up' : 'down') : 'lock')), x.floating ? '변동' : Math.abs(x.more) > 1 ? '일부 변동' : '고정'), h('span', { class: x.more > 1 ? 'bad' : x.more < -1 ? 'good' : 'dim' }, Math.abs(x.more) < 1 ? '그대로' : won(x.more))))),
+      h('p', { class: 'flow' }, `받는 이자 ${won(n.got)} · 주는 이자 ${won(n.paid)}`), h('p', { class: 'dim' }, '한 달에 더 내거나 덜 내는 돈입니다. 변동금리 가게는 거래처에 진 외상값의 이자까지 함께 움직입니다.'),
+      h('button', { class: 'main', id: 'notice-ok', onclick: () => { n.seen = true; draw(); save(); } }, '확인하고 책상 보기')));
+  }
+  const riskClue = c => { // 이 가게에 변동으로 빌려줘도 되는가
+    const r = S.rateRisk(s, c), v = viewOf(); if (!r || v === 'signs') return null;
+    return v === 'bar' ? `변동이면 금리 1%p 오를 때 월 순익 ${Math.round(r.now)}만 → ${Math.round(r.after)}만 원` : r.after < 0 ? '변동이면 금리 인상을 버티기 어려움' : '변동이어도 금리 인상을 버틸 만함'; };
   function drawCards() {
-    el.cards.className = 'cards'; if (reviewing()) { if (!document.getElementById('review-ok')) drawReview(); return; }
+    el.cards.className = 'cards'; if (noticing()) { if (!document.getElementById('notice-ok')) drawNotice(); return; } if (reviewing()) { if (!document.getElementById('review-ok')) drawReview(); return; }
     if (!s.cards.length) { el.cards.replaceChildren(h('div', { class: 'empty' }, h('p', {}, '책상이 비어 있습니다.'), h('p', {}, '거리를 살피고 금리를 정한 뒤 이번 달을 마감하세요.'))); return; }
     el.cards.replaceChildren(...s.cards.map(c => {
       const who = c.shop ? S.shopOf(s, c.shop).name + ' 주인' : `주민 ${c.who}`, due = c.kind === 'maturity';
@@ -271,8 +319,8 @@
         const go = () => { stamping = false; const r = S.answer(s, c.id, o.id); msg = r.why || ''; learn(); draw(); save(); };
         if (calmMotion.matches) return go();
         stamping = true; card.append(h('div', { class: 'stamp ' + o.id }, o.label)); card.querySelectorAll('button').forEach(b => { b.disabled = true; }); setTimeout(go, 520); };
-      card.append(h('div', { class: 'dochead' }, svg('portrait', Art.portrait(c.shop || c.who, c.kind === 'rescue' || (c.what === 'stall'))), h('div', {}, h('span', { class: 'kind' }, kind), h('h3', {}, who), h('p', { class: 'sum' }, S.money(c.amount)), h('p', { class: 'dim' }, due ? '답이 없으면 1년 연장됩니다' : '이번 달까지만 기다립니다'))),
-        h('blockquote', {}, `"${c.say}"`), h('ul', { class: 'clues' }, c.clueText.map(t => h('li', {}, t))),
+      card.append(h('div', { class: 'dochead' }, svg('portrait', Art.portrait(c.shop || c.who, c.kind === 'rescue' || (c.what === 'stall'))), h('div', {}, h('span', { class: 'kind' }, kind), h('h3', {}, who), h('p', { class: 'sum' }, S.money(c.amount)), h('p', { class: 'dim' }, due ? (S.tied(s) && !c.spec ? `지금은 ${c.fixed ? '고정' : '변동'}금리 · 답이 없으면 그대로 연장` : '답이 없으면 1년 연장됩니다') : '이번 달까지만 기다립니다'))),
+        h('blockquote', {}, `"${c.say}"`), h('ul', { class: 'clues' }, c.clueText.concat(riskClue(c) || []).map(t => h('li', {}, t))),
         h('div', { class: 'offers' }, S.offers(s, c).map(o => { const poor = o.amount && s.vault <= o.amount, off = o.off;
           return h('button', { class: 'offer ' + o.id, disabled: poor || off, onclick: act(o) }, h('b', {}, o.label + (o.amount && o.amount !== c.amount ? ` · ${S.money(o.amount)}` : '')), h('span', {}, poor ? '금고 돈이 모자랍니다.' : off ? '규제 중에는 쓸 수 없습니다.' : o.text)); })));
       return card;
@@ -313,7 +361,7 @@
     el.rewind.replaceChildren(h('h2', {}, '되감기'), rewindControl());
   }
   function draw() {
-    if (el.depShown !== s.depUnlocked) buildPolicy();
+    if (el.policyShown !== policyKey()) buildPolicy();
     drawTop(); drawScene(); drawMoney(); drawForecast(); drawPledges(); drawSlots(); drawSign(); drawReason(); drawCards(); drawGhost(); drawNews(); drawRewind(); drawClose();
   }
 
@@ -336,7 +384,7 @@
   function finish(fresh) { // fresh: 방금 한 해가 끝났는가. 저장된 결과를 다시 볼 때는 축하를 되풀이하지 않는다
     view = 'result'; learn(); save();
     const j = S.judge(s), n = window.paper(s), last = s.history[s.history.length - 1], old = ghost && ghost.history.find(x => x.month === last.month);
-    const mean = { jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}${goalText()}` };
+    const mean = { steady: shakenText(), jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}${goalText()}` };
     const heading = s.dead ? '은행이 문을 닫았습니다' : j.cleared ? '총괄 은행장으로 완주했습니다' : j.promoted ? `${S.RANKS[s.rank + 1].name}으로 승진합니다` : j.stars ? '1년을 잘 마쳤습니다' : '별을 받지 못했습니다';
     const next = () => { S.finishYear(s); setup(); };
     show(h('div', { class: 'result' }, h('h1', { tabindex: '-1' }, heading),
@@ -359,15 +407,15 @@
   // ---- 이번 달 마감 --------------------------------------------------------
   function drawClose() {
     const due = s.cards.filter(c => c.kind === 'maturity').length, left = s.cards.length - due, busy = !!closing;
-    const note = busy ? '' : reviewing() ? '점검을 마치면 이번 달을 이어갑니다.' : [left && `답하지 않은 손님 ${left}명은 돌아갑니다.`, due && `만기 ${due}건은 1년 연장됩니다.`].filter(Boolean).join(' ') || '금리와 정책을 정했으면 넘기세요.';
+    const note = busy ? '' : noticing() ? '통보를 확인하면 이번 달을 이어갑니다.' : reviewing() ? '점검을 마치면 이번 달을 이어갑니다.' : [left && `답하지 않은 손님 ${left}명은 돌아갑니다.`, due && `만기 ${due}건은 1년 연장됩니다.`].filter(Boolean).join(' ') || '금리와 정책을 정했으면 넘기세요.';
     el.close.className = 'closebar';
     if (!el.closeBtn || !el.close.contains(el.closeBtn)) { el.closeNote = h('span', { class: 'dim' }); el.closeBtn = h('button', { class: 'main big', id: 'close-month', onclick: closeMonth }); el.close.replaceChildren(el.closeNote, el.closeBtn); }
-    el.closeNote.textContent = note; el.closeBtn.textContent = busy ? '건너뛰기' : `${s.month}월 마감하기`; el.closeBtn.disabled = !busy && reviewing();
+    el.closeNote.textContent = note; el.closeBtn.textContent = busy ? '건너뛰기' : `${s.month}월 마감하기`; el.closeBtn.disabled = !busy && (reviewing() || noticing());
     for (const k of ['policy', 'slots', 'cards', 'rewind']) el[k].inert = busy; // 지나가는 달에는 손댈 수 없다
   }
   function closeMonth() {
     if (closing) { settle(); return; }
-    if (view !== 'play' || stamping || reviewing()) return;
+    if (view !== 'play' || stamping || reviewing() || noticing()) return;
     closing = { month: s.month, was: S.metrics(s), timer: 0 }; msg = ''; reason = null;
     if (calmMotion.matches) { settle(); return; }
     if (el.scene.getBoundingClientRect().bottom < 120) scrollTo({ top: 0, behavior: 'smooth' }); // 달라지는 거리를 보여준다

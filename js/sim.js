@@ -36,11 +36,19 @@
     shadowLeak: 0.1,    // 사채를 쓰는 가게 하나마다 예금 목표가 이만큼 줄어든다
     gearCost: 100, gearPower: 0.6, gearNeed: 1.04, // 설비 지원금: 은행이 내는 돈, 기계가 하는 일, 이만큼은 붐벼야 쓸 수 있다
     quietPeak: 1.15, quietEnd: 1.1, // 권리금이 이만큼 올랐다가 연말에 이 아래로 내려오면 거품을 잡은 해
+    // 2직급부터: 대출금리 = 기준금리 + 가산금리
+    spreadMax: 6, baseMin: 1, baseMax: 8,
+    depFollow: 1,     // 기준금리가 1%p 움직이면 예금금리는 이만큼 따라간다
+    crowdFollow: 0.5,   // 기준금리가 1%p 움직이면 손님은 대출금리가 이만큼 바뀐 것처럼 반응한다
+    varBite: 20,         // 변동금리 가게는 거래처 외상값의 이자도 함께 움직여, 이자 변화의 이 배만큼 더 부담하거나 던다
+    tightMonths: 2,     // 이자 때문에 적자가 이만큼 이어지면, 모아둔 돈이 있어도 직원부터 줄인다
+    varAdapt: 0.05,     // 가게가 바뀐 이자에 적응하는 속도(월)
+    nationCrowd: { hot: 0, calm: 0, cold: -0.08 }, // 나라 경기가 거리 손님에 주는 영향
     minLoans: 3,        // 은행의 본업: 1년에 새 대출이 이보다 적으면 별이 없다
   };
   const RANKS = [null,
     { name: '초임 지점장', unlock: '대출, 예금, 만기를 다룹니다.' },
-    { name: '번화가 은행장', unlock: '중앙은행이 분기마다 기준금리를 통보합니다. 거절당한 가게는 사채를 쓸 수 있습니다.' },
+    { name: '번화가 은행장', unlock: '이제 대출금리는 중앙은행의 기준금리를 따라 움직이고, 은행장은 그 위에 붙이는 가산금리만 정합니다. 금리가 오르기 전에 고정과 변동을 잘 나눠두세요. 거절당한 가게는 사채를 쓸 수 있습니다.' },
     { name: '총괄 은행장', unlock: '점포 권리금이 오르내립니다. 낮은 금리가 이어지면 거품이 끼고, 투기 손님이 큰 수수료를 내겠다며 찾아옵니다. 본점은 은행 재산을 지키는 데서 그치지 않고 늘리기를 바랍니다. 부푼 거품을 연말까지 미리 식히면 다음 해 위기가 한 해 미뤄집니다.' },
   ];
   // view: 앞일을 얼마나 알려주는가. bar(예상 막대와 자세한 힌트) | trend(방향만) | signs(거리의 단서만)
@@ -52,6 +60,7 @@
   const PLEDGES = {
     jobs: { name: '일자리 많은 마을', rule: '주민 10명 중 8명 이상이 일한다' },
     price: { name: '물가가 안정된 마을', rule: '빵값이 연초보다 10% 넘게 오르거나 내리지 않는다' },
+    steady: { name: '흔들리지 않는 마을', rule: '한 해 동안 문을 닫거나 이자 때문에 직원을 내보낸 가게가 없다' },
     bank: { name: '튼튼한 은행', rule: '은행 재산이 연초보다 줄지 않는다' },
   };
   const EVENTS = {
@@ -76,6 +85,17 @@
     correction: { name: '버블 조정기', months: 5, outlook: '권리금이 너무 올랐다는 말이 나옵니다. 거품이 꺼지면 권리금을 믿고 빌려준 돈부터 위험해집니다.',
       start: '권리금이 떨어지기 시작했어요. 팔려는 사람만 있고 사려는 사람이 없어요.', end: '권리금 하락이 멈췄어요.' },
   };
+  // 나라 경기: 우리 마을과 상관없이 중앙은행을 움직인다
+  const NATION = {
+    hot: { name: '과열', text: '나라 전체의 물가가 빠르게 오릅니다. 중앙은행이 올해 금리를 두 번쯤 올릴 것으로 보입니다.' },
+    calm: { name: '안정', text: '나라 경기는 잔잔합니다. 금리는 거의 그대로이거나 한 번쯤 움직일 것으로 보입니다.' },
+    cold: { name: '침체', text: '나라 전체에 손님이 줄었습니다. 우리 거리도 한산해질 수 있고, 중앙은행은 금리를 두 번쯤 내릴 것으로 보입니다.' },
+  };
+  const OMENS = { // 통보 두 달 전에 들리는 이야기
+    up: { detail: (m, d) => `중앙은행이 ${m}월에 기준금리를 ${d}%p 올릴 거라는 전망이 나왔어요. 변동금리로 빌린 가게를 살펴보세요.`, short: m => `${m}월에 금리가 오를 거라는 뉴스가 나왔어요.`, rumor: () => '전국의 물가가 심상치 않다는 소문이 돌아요.' },
+    down: { detail: (m, d) => `중앙은행이 ${m}월에 기준금리를 ${d}%p 내릴 거라는 전망이 나왔어요. 고정금리로 빌린 가게는 혜택을 못 받아요.`, short: m => `${m}월에 금리가 내릴 거라는 뉴스가 나왔어요.`, rumor: () => '전국의 가게가 손님이 없어 울상이라는 소문이 돌아요.' },
+    flat: { detail: m => `${m}월에는 기준금리가 그대로일 거라는 전망이 나왔어요.`, short: m => `${m}월에는 금리가 그대로일 것 같다는 뉴스가 나왔어요.`, rumor: () => '나라 경기가 잠잠하다는 소문이 돌아요.' },
+  };
   const POLICIES = {
     special: { rank: 1, name: '특판예금', good: '4개월 동안 예금이 더 들어오고, 일부는 단골로 남습니다.', cost: '그동안 예금이자가 0.5%p 더 나갑니다. 끝나면 늘어난 예금이 다시 빠지니 모두 빌려주지 마세요.', months: 4 },
     refi: { rank: 1, name: '서민 대환대출', good: '어려운 가게의 대출을 연 4% 고정금리로 바꾸고 사채를 갚아줍니다. 가게는 정부 지원금으로 숨을 돌립니다.', cost: '이자 수입이 줄어듭니다. 사채가 있으면 가게마다 1,500만 원이 금고에서 나갑니다.' },
@@ -89,8 +109,8 @@
   const TERMS = {
     loan: ['대출금리', '돈을 빌린 대가로 내는 이자의 비율이에요. 오르면 빚 있는 가게의 부담이 커져요.'],
     margin: ['예대마진', '대출이자로 받는 돈과 예금이자로 주는 돈의 차이예요. 은행은 이 차이로 살아가요.'],
-    fixed: ['고정금리와 변동금리', '고정금리는 빌릴 때 이자가 끝까지 가고, 변동금리는 시장 금리를 따라 바뀌어요.'],
-    spread: ['가산금리', '떼일 위험이 큰 손님에게 더 받는 이자예요. 은행은 안전해지지만 손님의 부담은 커져요.'],
+    fixed: ['고정금리와 변동금리', '고정금리는 빌릴 때 이자가 끝까지 가고, 변동금리는 시장 금리를 따라 바뀌어요. 금리가 오를 때 고정은 은행이, 변동은 빌린 사람이 손해를 봐요.'],
+    spread: ['가산금리', '기준금리 위에 은행이 덧붙이는 이자예요. 떼일 위험이 큰 손님에게는 더 받기도 해요. 은행은 안전해지지만 손님의 부담은 커져요.'],
     collateral: ['담보', '빚을 못 갚을 때 대신 가져가기로 한 재산이에요.'],
     rollover: ['만기 연장', '갚기로 한 날을 미루는 일이에요. 멀쩡한 가게도 연장이 막히면 위험해질 수 있어요.'],
     inflation: ['인플레이션', '물건값이 전반적으로 계속 오르는 현상이에요. 사려는 사람이 만들 수 있는 양보다 많으면 생겨요.'],
@@ -142,20 +162,45 @@
   // 꼼수를 막기 위해 이자와 새 대출은 지난 4주 평균 금리로 계산한다
   const avgLoan = s => mean(s.rateWeeks), avgDep = s => mean(s.depWeeks);
   const rateOf = (s, l, avg) => (l.fix === null ? (avg === undefined ? avgLoan(s) : avg) : l.fix) + l.add;
+  const tied = s => s.rank >= 2; // 대출금리가 기준금리에 묶여 있는가
+  const pledgeList = s => tied(s) ? ['jobs', 'steady', 'bank'] : ['jobs', 'price', 'bank'];
+  const spreadOf = s => s.loanRate - s.baseRate;
   const shift = s => s.rank >= 2 ? s.baseRate - 3 : 0; // 기준금리가 3%에서 벗어난 만큼 '보통' 금리도 움직인다
   // 이번 달에 고를 수 있는 대출금리: 달이 시작할 때의 금리에서 위아래로 loanStep까지
-  const loanRange = s => { const from = s.monthRate === undefined ? s.loanRate : s.monthRate; return [Math.max(T.loanMin, from - T.loanStep), Math.min(T.loanMax, from + T.loanStep)]; };
+  const loanRange = s => { const from = s.monthRate === undefined ? s.loanRate : s.monthRate; const [lo, hi] = tied(s) ? [s.baseRate, s.baseRate + T.spreadMax] : [T.loanMin, T.loanMax]; return [Math.max(lo, from - T.loanStep), Math.min(hi, from + T.loanStep)]; };
+  const crowdRate = s => avgLoan(s) - (1 - T.crowdFollow) * shift(s); // 거리 손님이 느끼는 금리
   function setLoan(s, v) { const [a, b] = loanRange(s); s.loanRate = clamp(v, a, b); return s.loanRate === v; } // 한도에 걸리면 false
   const strained = s => s.loanRate - shift(s) > 7; // 손님과 씀씀이가 빠르게 줄기 시작하는 금리인가
-  const patience = (s, r) => 0.08 + 0.01 * (s.residents.indexOf(r) * 3 % 10); // 빵값이 연초보다 얼마나 올라야 불만인지는 주민마다 다르다(8~17%)
-  function happy(s, r) { // 일이 있고, 일터가 멀쩡하고, 빵값이 참을 만하면 만족한다
-    if (!r.job || bakery(s).price / s.base.price - 1 > patience(s, r)) return false;
-    if (r.job === 'stall') { const l = s.resLoans.find(l => l.who === r.name && l.kind === 'stall'); return !(l && l.warn); }
-    const x = shopOf(s, r.job); return !x.shadow && !(x.profit < 0 && x.cash < 170);
+  const patience = (s, r) => 0.08 + 0.025 * (s.residents.indexOf(r) * 3 % 10); // 빵값이 연초보다 얼마나 올라야 불만인지는 주민마다 다르다(8~30%)
+  function gripe(s, r) { // 불만인 까닭. 일이 있고, 일터가 멀쩡하고, 빵값이 참을 만하면 만족한다(null)
+    if (!r.job) return 'job';
+    const x = shopOf(s, r.job), l = !x && s.resLoans.find(l => l.who === r.name && l.kind === 'stall');
+    if (x ? x.shadow || (x.profit < 0 && x.cash < 170) : l && l.warn) return 'shop';
+    return bakery(s).price / s.base.price - 1 > patience(s, r) ? 'bread' : null;
+  }
+  const happy = (s, r) => !gripe(s, r);
+  function gripes(s) { // 많은 불만부터: [이름, 사람 수]
+    const n = { bread: 0, job: 0, shop: 0 }; for (const r of s.residents) { const g = gripe(s, r); if (g) n[g]++; }
+    return [['빵값 불만', n.bread], ['일자리 없음', n.job], ['일터가 어려움', n.shop]].filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   }
   const mood = s => s.residents.filter(r => happy(s, r)).length;
   const sour = s => mood(s) * 2 < s.residents.length; // 민심이 절반 아래인가
-  const depRef = s => 2 + shift(s);
+  const depRef = s => 2 + T.depFollow * shift(s);
+  // 변동금리 가게의 추가 부담: 익숙하던 금리(l.from)보다 오른 만큼. 내렸으면 음수로, 그만큼 숨을 돌린다
+  const bite = (s, x, plus) => tied(s) ? x.loans.reduce((a, l) => a + (l.fix === null && l.from !== undefined ? l.p * (rateOf(s, l) + (plus || 0) - l.from) * T.varBite / 1200 : 0), 0) : 0;
+  const dueOf = (s, x, plus) => x.loans.reduce((a, l) => a + l.p * (rateOf(s, l) + (l.fix === null ? plus || 0 : 0)) / 1200, 0);
+  const burden = (s, x, plus) => dueOf(s, x, plus) + bite(s, x, plus) + x.shadow * 0.18 / 12; // 한 달에 빚 때문에 나가는 돈
+  // 기준금리가 plus만큼 더 움직이면 적자가 되는 가게
+  const turned = s => tied(s) ? s.loanRate - avgLoan(s) : 0; // 이번 달에 다이얼을 돌린 만큼은 다음 이자에 반영된다
+  const shaky = (s, plus) => s.shops.filter(x => x.open && x.profit - (burden(s, x, (plus || 0) + turned(s)) - burden(s, x)) < 0);
+  const floating = x => x.loans.length > 0 && x.loans.reduce((a, l) => a + (l.fix === null ? l.p : 0), 0) * 2 > debt(x); // 빚의 절반 넘게 변동금리인가
+  // 창구에서 보여줄 단서: 이 대출을 변동으로 해주고 기준금리가 1%p 오르면 가게가 버티는가
+  function rateRisk(s, c) {
+    if (!tied(s) || !c.shop || c.kind === 'spec') return null;
+    const x = shopOf(s, c.shop), p = c.amount, d = turned(s), now = x.profit - (burden(s, x, d) - burden(s, x)) - (c.kind === 'maturity' ? 0 : p * c.rate / 1200);
+    const own = c.kind === 'maturity' && !c.fixed ? 0 : p * (1 + T.varBite) / 1200; // 이미 변동인 빚은 가게 몫에 들어 있다
+    return { now, after: now - (burden(s, x, 1 + d) - burden(s, x, d)) - own };
+  }
   const healthy = (x, p) => x.profit > 0 && x.cash >= p * 0.06;
   const monthlyIn = s => allLoans(s).reduce((a, l) => a + l.p * rateOf(s, l, s.loanRate) / 1200, 0);
   const monthlyOut = s => s.deposits * (s.depRate + (fx(s, 'special') ? T.specialCost : 0)) / 1200 + s.bond * 6 / 1200;
@@ -204,6 +249,22 @@
     const id = s.rank >= 3 && s.premium > 1.1 ? 'correction' : s.rank >= 2 ? 'hike' : 'squeeze';
     return { turn: id, text: TURNS[id].outlook + (id === 'hike' && s.rank >= 3 ? ' 권리금도 꺾이기 쉬우니 투기 대출을 조심하세요.' : ''), why: s.heatWhy };
   }
+  // 올해 나라 경기와 기준금리 움직임(4, 7, 10월). 마을 사정은 보지 않는다
+  function nation(s) {
+    const r = k => rand(s.seed, 700 + s.year, k), lean = (s.baseRate - 3.5) * 0.15, surge = outlook(s).turn === 'hike';
+    const mood = surge || r(0) < 0.38 - lean ? 'hot' : r(0) < 0.68 - lean * 0.3 ? 'cold' : 'calm';
+    const pick = [[1, 1, 0], [1, 0, 1], [0, 1, 1]][Math.floor(r(1) * 3)], one = [0, 0, 0]; if (r(2) < 0.6) one[Math.floor(r(1) * 3)] = r(3) < 0.5 ? 1 : -1;
+    let at = s.baseRate;
+    const moves = (surge ? [1, 1, 1] : mood === 'hot' ? pick : mood === 'cold' ? pick.map(d => -d) : one).map(d => { const to = clamp(at + d, T.baseMin, T.baseMax), v = to - at; at = to; return v; });
+    return { mood, moves };
+  }
+  // 다가오는 통보: 이미 소문이 돌았을 때만 방향을 알려준다
+  function omen(s) {
+    if (!tied(s) || !s.bankPlan) return null;
+    const i = [4, 7, 10].findIndex(m => s.month <= m); if (i < 0) return null;
+    const at = 4 + i * 3, d = s.bankPlan[i];
+    return { at, heard: s.month >= at - 1, d, dir: d > 0 ? 'up' : d < 0 ? 'down' : 'flat' };
+  }
   const policyList = s => Object.keys(POLICIES).filter(id => POLICIES[id].rank <= s.rank);
 
   function startYear(s, difficulty, pledges, slots, seed) {
@@ -211,7 +272,7 @@
     const d = DIFF[difficulty], ids = Object.keys(EVENTS), o = outlook(s);
     s.difficulty = difficulty; s.pledges = pledges.slice(); s.slots = (slots || []).slice(0, 3); s.used = []; s.fx = {};
     s.monthRate = s.loanRate; s.month = 1; s.week = 0; s.ended = false; s.dead = false; s.history = []; s.cards = []; s.cardLog = {}; s.visitors = 0; s.lent = 0; s.lentSum = 0; s.book = {};
-    s.reviewed = false; s.over = 0; s.angry = 0; s.log = { rate: [], dep: [], act: [], seen: [] }; // 올해 내린 결정: 6월 점검에서 "금리만 달랐다면"을 다시 돌려볼 때 쓴다
+    s.reviewed = false; s.over = 0; s.angry = 0; s.log = { rate: [], base: [], dep: [], act: [], seen: [] }; // 올해 내린 결정: 6월 점검에서 "금리만 달랐다면"을 다시 돌려볼 때 쓴다
     for (const x of s.shops) if (!x.open) { // 빈 점포에는 새 주인이 들어온다
       Object.assign(x, { open: true, staff: 0, slots: 1, extra: 0, cash: 300, loans: [], shadow: 0, pending: [], missed: false, profit: 0, lastRatio: undefined });
       x.why.staff = '새 주인이 가게를 열었어요.'; news(s, `${x.name} 자리에 새 주인이 들어왔어요.`, 'good');
@@ -220,6 +281,8 @@
       x.price *= 1 - x.costUp; x.why.price = '새 밀이 들어와 재료비가 내렸어요.'; news(s, `새 밀이 들어와 ${x.name}의 값이 제자리로 돌아왔어요.`, 'good');
     }
     for (const x of s.shops) x.costUp = 0;
+    if (tied(s)) { const n = nation(s); s.nation = n.mood; s.bankPlan = n.moves; s.loanRate = clamp(s.loanRate, s.baseRate, s.baseRate + T.spreadMax); s.monthRate = s.loanRate; } else { s.nation = null; s.bankPlan = null; }
+    s.shaken = []; s.notice = null;
     s.base = { price: bakery(s).price, equity: equity(s), vault: s.vault };
     for (let i = ids.length - 1; i > 0; i--) { // 같은 해에 같은 이벤트는 한 번만
       const j = Math.floor(rand(s.seed, 900 + s.year, i) * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -292,6 +355,7 @@
       c.who = who[Math.floor(rand(s.seed, abs(s), 70) * who.length)].name;
     }
     if (c.kind !== 'resident' && c.kind !== 'spec') c.amount = Math.round(c.amount * T.rankLoan[s.rank] / 500) * 500; // 번화가일수록 큰돈이 오간다
+    if (tied(s) && c.kind === 'expand') c.alt = 'fixed'; // 이제 물어볼 것은 고정이냐 변동이냐다
     if (c.kind === 'expand' && s.storage && c.shop !== 'tools') c.amount -= 500;
     if (s.cardLog[c.id]) c.say = '지난번엔 돌아갔지만, 사정이 더 급해졌어요. ' + c.say;
     addCard(s, c);
@@ -300,10 +364,18 @@
   // 창구의 세 가지 답: 이름, 빌려줄 돈, 무엇이 달라지는지
   function offers(s, c) {
     const half = Math.round(c.amount / 2), r = pct(c.rate), no = t => ({ id: 'no', label: '거절', amount: 0, text: t });
+    if (c.kind === 'maturity' && tied(s) && !c.spec) return [
+      { id: 'full', label: '변동으로 연장', amount: 0, text: `지금은 ${pct(c.rate + (c.add || 0))}. 앞으로 기준금리를 따라 함께 움직입니다.` },
+      { id: 'alt', label: '고정으로 연장', amount: 0, text: `1년 동안 ${pct(c.rate + (c.add || 0))}로 묶습니다. 금리가 오르면 가게가 안전하고, 내리면 가게만 손해입니다.` },
+      { id: 'no', label: '모두 돌려받기', amount: 0, text: c.who ? '돈을 모두 돌려받습니다. 수레 장사라면 일자리를 잃습니다.' : '잘되는 가게는 깔끔하게 갚고, 어려운 가게는 설비를 팔고 직원을 내보냅니다.' }];
     if (c.kind === 'maturity') return [
       { id: 'full', label: '1년 연장', amount: 0, text: `지금 금리(${pct(c.rate + (c.add || 0))})로 1년 더 빌려줍니다.` + (c.spec ? ' 그 안에 권리금이 꺼지면 손해를 봅니다.' : '') },
       { id: 'alt', label: '일부 갚고 연장', amount: 0, text: `${money(c.amount * 0.3)}을 먼저 돌려받습니다. 가게의 현금이 줄어듭니다.` },
       { id: 'no', label: '모두 돌려받기', amount: 0, text: c.spec ? '권리금이 빌릴 때보다 높으면 점포를 팔아 깔끔하게 갚습니다. 아니면 설비를 팔고 직원을 내보냅니다.' : c.who ? '돈을 모두 돌려받습니다. 수레 장사라면 일자리를 잃습니다.' : '잘되는 가게는 깔끔하게 갚고, 어려운 가게는 설비를 팔고 직원을 내보냅니다.' }];
+    if (tied(s) && c.alt === 'fixed') return [
+      { id: 'full', label: '변동금리로', amount: c.amount, text: `지금은 ${r}. 기준금리가 오르면 ${c.shop ? '가게' : '주민'}의 부담이 커지고, 내리면 가벼워집니다.` },
+      { id: 'alt', label: '고정금리로', amount: c.amount, text: `1년 동안 ${r}. 기준금리가 오르면 ${c.shop ? '가게' : '주민'}는 안전하고 은행이 손해를 봅니다.`.replace('주민는', '주민은') },
+      no(c.shop ? '가게는 지금 크기로 버팁니다. 두 달 뒤 다시 올 수 있습니다.' : '주민은 혼자 해결해야 합니다.')];
     if (c.kind === 'expand') return [
       { id: 'full', label: '승낙', amount: c.amount, text: `변동금리 ${r}. 다음 달 자리가 하나 늘고, 새 설비 덕에 손님도 늘어납니다.` },
       c.alt === 'fixed' ? { id: 'alt', label: '고정금리로', amount: c.amount, text: `${r}로 고정합니다. 금리가 올라도 가게는 안전하지만, 은행 수입도 늘지 않습니다.` }
@@ -342,6 +414,7 @@
     const alt = choice === 'alt';
     const fix = alt && c.alt === 'fixed' ? c.rate : null;
     const loan = mkLoan(o.amount, abs(s) + 12, c.kind, fix, alt && c.alt === 'secured' ? 2 : c.kind === 'spec' && !alt ? T.specAdd : 0, (alt && (c.alt === 'secured' || c.alt === 'ltv')) ? T.secured : c.kind === 'spec' ? 0.5 : T.recover);
+    if (tied(s) && fix === null) loan.from = avgLoan(s) + loan.add;
     s.vault -= o.amount; s.lent++; s.lentSum += o.amount;
     if (fix !== null) term(s, 'fixed');
     if (alt && c.alt === 'secured') { term(s, 'spread'); term(s, 'collateral'); }
@@ -373,11 +446,13 @@
 
   function mature(s, c, choice) {
     term(s, 'rollover');
-    const renew = l => { l.due += 12; if (l.fix !== null) l.fix = c.rate; };
+    const split = tied(s) && !c.spec; // 2직급부터는 연장할 때 고정과 변동을 다시 고른다
+    const renew = l => { l.due += 12; if (split) { l.fix = choice === 'alt' ? c.rate : null; l.from = c.rate + l.add; if (choice === 'alt') term(s, 'fixed'); } else if (l.fix !== null) l.fix = c.rate; };
+    const kept = split ? (choice === 'alt' ? '고정금리로 ' : '변동금리로 ') : '';
     if (c.who) {
       const l = s.resLoans.find(l => l.who === c.who && l.due === c.due);
       if (!l) return;
-      if (choice === 'full') { renew(l); news(s, `${c.who}의 대출을 1년 연장했어요.`); return; }
+      if (choice === 'full' || (split && choice === 'alt')) { renew(l); news(s, `${c.who}의 대출을 ${kept}1년 연장했어요.`); return; }
       if (choice === 'alt') { const q = l.p * 0.3; l.p -= q; s.vault += q; renew(l); news(s, `${josa(c.who, '이', '가')} ${money(q)}을 갚고 1년 연장했어요.`); return; }
       s.resLoans.splice(s.resLoans.indexOf(l), 1); s.vault += l.p;
       const r = s.residents.find(r => r.name === c.who);
@@ -387,7 +462,7 @@
     }
     const x = shopOf(s, c.shop), l = x.loans.find(l => l.due === c.due);
     if (!x.open || !l) return;
-    if (choice === 'full') { renew(l); news(s, `${x.name}의 대출을 1년 연장했어요.`); return; }
+    if (choice === 'full' || (split && choice === 'alt')) { renew(l); news(s, `${x.name}의 대출을 ${kept}1년 연장했어요.`); return; }
     if (choice === 'alt') { const q = l.p * 0.3; l.p -= q; s.vault += q; x.cash -= q * 0.1; renew(l); news(s, `${josa(x.name, '이', '가')} ${money(q)}을 갚고 1년 연장했어요.`); return; }
     if (l.kind === 'spec' && s.premium >= l.level) { // 권리금이 살아 있으면 자리를 팔아 갚는다
       x.loans.splice(x.loans.indexOf(l), 1); s.vault += l.p; news(s, `${josa(x.name, '이', '가')} 사둔 점포를 팔아 투기 대출을 모두 갚았어요.`, 'good'); return;
@@ -398,11 +473,11 @@
     }
     if (x.staff < 1) { close(s, x, '빚을 한꺼번에 갚을 수 없어서'); return; }
     x.loans.splice(x.loans.indexOf(l), 1); s.vault += l.p;
-    x.slots = Math.max(0, x.slots - 1); fire(s, x, '빚을 갚으려고 설비를 팔아서');
+    x.slots = Math.max(0, x.slots - 1); fire(s, x, '빚을 갚으려고 설비를 팔아서', true);
   }
 
   // ---- 정책 ----------------------------------------------------------------
-  const weakShops = s => s.shops.filter(x => x.open && (x.shadow || ((x.profit < 0 || x.cash < 130) && x.loans.some(l => rateOf(s, l) > T.refiRate))));
+  const weakShops = s => s.shops.filter(x => x.open && (x.shadow || (x.tight && x.loans.some(l => rateOf(s, l) > T.refiRate)) || ((x.profit < 0 || x.cash < 130) && x.loans.some(l => rateOf(s, l) > T.refiRate))));
   const busiest = s => s.shops.filter(x => x.open).reduce((a, x) => !a || x.ratio > a.ratio ? x : a, null); // 일손에 비해 손님이 가장 많은 가게
   function policyBlock(s, id) { // 지금 쓸 수 없으면 이유를 돌려준다
     if (s.dead || s.ended) return '올해가 끝났어요.';
@@ -450,14 +525,17 @@
     news(s, `${x.name}: ${x.why.staff}`, 'good');
     if (employed(s) >= 8) term(s, 'multiplier');
   }
-  function fire(s, x, why) {
+  function shake(s, x, what) { if (s.shaken) s.shaken.push({ m: s.month, shop: x.name, what }); } // '흔들리지 않는 마을' 공약을 깨는 일
+  function fire(s, x, why, byDebt) { // byDebt: 빚만 아니었으면 내보내지 않았을 직원인가
     const r = s.residents.find(r => r.job === x.id); if (!r) return;
+    if (byDebt) shake(s, x, `${josa(r.name, '을', '를')} 내보냄`);
     r.job = null; r.idle = 0; x.staff--;
     x.why.staff = `${why} ${josa(r.name, '을', '를')} 내보냈어요.`;
     news(s, `${x.name}: ${x.why.staff}`, 'bad');
   }
   function close(s, x, why) {
     const d = debt(x), back = x.loans.reduce((a, l) => a + l.p * (fx(s, 'guarantee') && l.kind !== 'spec' ? T.secured : l.rec), 0);
+    shake(s, x, '폐업');
     x.open = false; x.loans = []; x.staff = 0; x.pending = []; x.shadow = 0; s.vault += back; tally(s, 'loss', d - back);
     for (const r of s.residents) if (r.job === x.id) { r.job = null; r.idle = 0; }
     s.cards = s.cards.filter(c => c.shop !== x.id);
@@ -469,20 +547,22 @@
     const r = [];
     if (x.ratio < 0.93) r.push('손님이 줄었고');
     if (x.shadow) r.push('사채 이자가 무거웠고');
-    if (x.loans.some(l => l.p * (rateOf(s, l) - 5) / 1200 > 5)) r.push('금리가 올라 이자가 늘었고');
+    if (x.loans.some(l => l.p * (rateOf(s, l) - 5) / 1200 > 5)) r.push('금리가 올라 이자가 늘었고'); else if (bite(s, x) > 8) r.push('금리가 올라 변동금리 이자와 외상값이 불어났고');
     if (active(s, 'drought') && food(x)) r.push('재료비가 올랐고');
     if (debt(x) > 5000) r.push('이미 빚이 많았고');
     if (s.premium > 1.15) r.push('권리금을 따라 월세가 올랐고');
     return (r.length ? r.slice(0, 2).join(' ') : '번 돈보다 나가는 돈이 많았고') + ' 남은 돈이 바닥나서';
   }
+  const debtHurts = (s, x) => x.profit < 0 && x.profit + burden(s, x) >= 0; // 이자만 없었으면 흑자였을 가게
   const food = x => x.id === 'bakery' || x.id === 'diner';
 
   // 거리에 나온 손님 수. 가게의 일손이나 기계와는 상관없다
   function traffic(s, rate) {
-    const r = rate - shift(s);
+    const r = rate; // rate는 거리 손님이 느끼는 금리(crowdRate)
     let mult = 1 - T.rateEffect * (r - 5) - T.rateShock * Math.max(0, r - 7) - 0.008 * (s.depRate - depRef(s));
     mult *= s.vital * (1 - T.shadowDrag * s.shops.filter(x => x.shadow).length) * (1 - T.closedDrag * s.shops.filter(x => !x.open).length);
     if (fx(s, 'ltv')) mult *= 0.97;
+    if (s.nation) mult *= 1 + T.nationCrowd[s.nation] * Math.min(1, s.month / 4); // 나라 경기는 봄이 되면 우리 거리에도 닿는다
     return (T.outside + T.rankCrowd * (s.rank - 1) + T.spend * s.demandJobs) * mult + (active(s, 'festival') ? 1.8 : 0) + (fx(s, 'voucher') ? 1.2 : 0);
   }
   const usual = s => T.outside + T.rankCrowd * (s.rank - 1) + T.spend * s.residents.length * 0.6; // 주민 60%가 일할 때의 평소 거리
@@ -519,13 +599,27 @@
     else if (e.on && s.month >= e.until) { e.on = false; e.done = true; news(s, E.end, 'event'); }
   }
   function centralBank(s) {
-    if (s.rank < 2 || s.month % 3 !== 1) return;
-    const gap = bakery(s).price / s.base.price - 1, old = s.baseRate;
-    let d = active(s, 'hike') ? 0.75 : s.month === 1 ? 0 : gap > 0.05 ? 0.5 : gap < -0.04 ? -0.25 : s.baseRate > 3.2 ? -0.5 : s.baseRate < 2.8 ? 0.25 : 0;
-    s.baseRate = clamp(old + d, 1, 7); d = s.baseRate - old;
-    const why = active(s, 'hike') ? '과열을 식히려고' : gap > 0.05 ? '물가가 올라서' : gap < -0.04 ? '물가가 내려서' : '경기가 안정돼서';
-    news(s, d ? `중앙은행 공문: ${why} 기준금리를 ${pct(old)}에서 ${pct(s.baseRate)}로 ${d > 0 ? '올립니다' : '내립니다'}.` : `중앙은행 공문: 기준금리를 ${pct(s.baseRate)}로 유지합니다.`, 'notice');
-    term(s, 'base');
+    if (!tied(s)) return;
+    if (!s.bankPlan) adopt(s);
+    const i = [4, 7, 10].indexOf(s.month), next = [2, 5, 8].indexOf(s.month);
+    if (next >= 0) { const d = s.bankPlan[next]; news(s, OMENS[d > 0 ? 'up' : d < 0 ? 'down' : 'flat'][DIFF[s.difficulty].notice](4 + next * 3, Math.abs(d)), 'event'); }
+    if (i < 0) return;
+    const old = s.baseRate, d = clamp(old + s.bankPlan[i], T.baseMin, T.baseMax) - old; term(s, 'base');
+    if (!d) { news(s, `중앙은행 통보: 기준금리를 ${pct(old)}로 유지합니다.`, 'notice'); return; }
+    const open = s.shops.filter(x => x.open), was = open.map(x => [x, burden(s, x), x.profit]), got = monthlyIn(s), paid = monthlyOut(s);
+    for (const l of s.shops.flatMap(x => x.loans)) if (l.fix === null && l.from === undefined) l.from = rateOf(s, l);
+    s.baseRate += d; s.loanRate += d; s.monthRate += d; s.rateWeeks = s.rateWeeks.map(v => v + d); // 변동금리는 통보 날 바로 따라간다
+    const dep = clamp(s.depRate + d * T.depFollow, T.depMin, T.depMax) - s.depRate; s.depRate += dep; s.depWeeks = s.depWeeks.map(v => v + dep);
+    const shops = was.map(([x, b, p]) => { const more = burden(s, x) - b; return { id: x.id, name: x.name, debt: debt(x), floating: floating(x), more, was: p }; });
+    s.notice = { month: s.month, old, now: s.baseRate, d, shops, got: monthlyIn(s) - got, paid: monthlyOut(s) - paid,
+      slump: d > 0 && open.filter(x => x.ratio < 0.95).length * 2 >= open.length }; // 마을은 한산한데 금리가 올랐는가
+    news(s, `중앙은행 통보: 나라 ${d > 0 ? '물가가 올라' : '경기가 식어'} 기준금리를 ${pct(old)}에서 ${pct(s.baseRate)}로 ${d > 0 ? '올립니다' : '내립니다'}. 대출금리도 ${pct(s.loanRate)}가 됐어요.`, 'notice');
+  }
+  function adopt(s) { // 가산금리 규칙이 생기기 전의 저장을 새 규칙에 맞춘다
+    if (!tied(s) || s.bankPlan !== undefined) return;
+    if (!s.base) { s.bankPlan = null; return; } // 아직 첫해를 시작하지 않은 마을
+    const n = nation(s); s.nation = n.mood; s.bankPlan = n.moves; s.shaken = []; s.notice = null; s.log = null;
+    s.loanRate = clamp(s.loanRate, s.baseRate, s.baseRate + T.spreadMax); s.monthRate = s.loanRate; s.rateWeeks = s.rateWeeks.map(() => s.loanRate);
   }
   const WEEKS = [
     function interest(s) {
@@ -539,12 +633,16 @@
         const due = x.loans.reduce((a, l) => a + l.p * rateOf(s, l) / 1200, 0);
         const cost = active(s, 'drought') && food(x) ? 0.10 : 0;
         const cap = capOf(x), sales = Math.min(cap, x.ratio * cap);
-        x.profit = sales * T.unit * (1 + 0.6 * (x.price - 1) - cost) - x.staff * T.wage - T.fixed * (1 + 0.3 * Math.max(0, s.premium - 1)) - due - x.shadow * 0.18 / 12;
+        x.profit = sales * T.unit * (1 + 0.6 * (x.price - 1) - cost) - x.staff * T.wage - T.fixed * (1 + 0.3 * Math.max(0, s.premium - 1)) - due - bite(s, x) - x.shadow * 0.18 / 12;
         x.cash += x.cash > 600 && x.profit > 0 ? x.profit * 0.5 : x.profit; got += due; // 넉넉하면 절반은 주인이 생활비로 쓴다
         if (x.shadow && x.profit > 60) { x.cash -= 100; x.shadow = Math.max(0, x.shadow - 100); if (!x.shadow) news(s, `${josa(x.name, '이', '가')} 사채를 다 갚았어요.`, 'good'); }
         if (x.cash < 0) x.missed = true;
       }
+      if (s.notice && s.notice.month === s.month) for (const q of s.notice.shops) { // 통보 뒤 첫 이자를 내보니 정말 적자가 됐는가
+        const x = shopOf(s, q.id); q.risk = x.profit < 0; q.newRisk = q.risk && q.was >= 0 && q.more > 1;
+      }
       for (const l of s.resLoans) got += l.p * rateOf(s, l) / 1200;
+      if (tied(s)) for (const x of s.shops) for (const l of x.loans) if (l.fix === null) l.from = l.from === undefined ? rateOf(s, l) : l.from + (rateOf(s, l) - l.from) * T.varAdapt;
       const paid = s.deposits * (avgDep(s) + (fx(s, 'special') ? T.specialCost : 0)) / 1200 + s.bond * 6 / 1200;
       s.vault += got - paid - T.bankCost; tally(s, 'net', got - paid - T.bankCost);
       s.lastInterest = { got, paid };
@@ -563,11 +661,16 @@
       for (const x of s.shops) if (x.open) {
         while (x.pending.length && x.pending[0].at <= abs(s)) { const p = x.pending.shift(); x.slots++; x.share *= p.grow; }
         if (s.cards.some(c => c.kind === 'rescue' && c.shop === x.id)) continue; // 창구에서 답을 기다리는 동안은 버틴다
+        if (tied(s)) { // 첫 달에 경고하고, 그 사이 이자를 덜어주면 버틴다
+          x.tight = debtHurts(s, x) && x.staff > 0 ? (x.tight || 0) + 1 : 0;
+          if (x.tight === 1) news(s, `${josa(x.name, '이', '가')} 이자 때문에 적자예요. 다음 달에도 이러면 직원을 줄인대요.`, 'warn');
+          if (x.tight >= T.tightMonths) { fire(s, x, '이자를 내느라 적자가 이어져', true); x.slots = Math.min(x.slots, x.staff); x.tight = 0; continue; }
+        }
         if (x.cash < 0) {
-          if (x.staff > 0) { fire(s, x, troubleReason(s, x)); x.slots = Math.min(x.slots, x.staff); x.cash = 0; }
+          if (x.staff > 0) { fire(s, x, troubleReason(s, x), debtHurts(s, x)); x.slots = Math.min(x.slots, x.staff); x.cash = 0; }
           else close(s, x, troubleReason(s, x));
         } else if (x.staff > 0 && x.profit < 0 && x.cash < -2 * x.profit) {
-          fire(s, x, troubleReason(s, x)); x.slots = Math.min(x.slots, x.staff);
+          fire(s, x, troubleReason(s, x), debtHurts(s, x)); x.slots = Math.min(x.slots, x.staff);
         } else if (x.staff < x.slots && x.ratio > 0.97 && x.cash > 40) hire(s, x);
         if (x.staff < x.slots && x.cash > 40 && !s.residents.some(p => !p.job)) { // 일할 사람이 없으면 기계로 대신한다
           x.slots--; x.extra += T.extra; x.why.staff = '일할 사람을 못 구해 기계를 들였어요.'; news(s, `${x.name}: ${x.why.staff}`, 'good');
@@ -592,12 +695,12 @@
       const rate = s.rateHist[s.rateHist.length - 2]; // 두 달 전 금리의 영향
       s.vital = Math.max(T.vitalMin, s.vital - T.aging);
       s.traffic = traffic(s, rate);
-      const r = rate - shift(s), list = demand(s, rate), old = s.vital < 0.93;
+      const r = rate, list = demand(s, rate), old = s.vital < 0.93;
       for (const [x, ratio] of list) {
         const before = x.ratio; x.ratio = ratio;
         const up = ratio > before + 0.02, down = ratio < before - 0.02;
         if (up) x.why.queue = active(s, 'festival') ? '축제 손님이 몰려 줄이 길어졌어요.' : fx(s, 'voucher') ? '지역상품권을 쓰려는 손님이 늘었어요.' : r < 5 ? '금리가 낮아 주민들이 돈을 더 써요.' : x.id === 'flower' && s.shops[0].ratio > 1.05 ? '빵집에 줄 선 손님들이 들렀다 가요.' : '일하는 주민이 늘어 손님이 많아졌어요.';
-        if (down) x.why.queue = s.shops.some(k => k.shadow) ? '사채 이자로 돈이 새어 나가 주민들이 지갑을 닫았어요.' : r > 5.4 ? '두 달 전 오른 금리 탓에 주민들이 돈을 아껴요.' : s.shops.some(k => !k.open) ? '문 닫은 가게가 있어 거리가 썰렁해졌어요.' : old ? '새 투자가 없어 거리가 낡아 손님이 줄었어요.' : '일손이 늘었거나 손님이 줄어 줄이 짧아졌어요.';
+        if (down) x.why.queue = s.shops.some(k => k.shadow) ? '사채 이자로 돈이 새어 나가 주민들이 지갑을 닫았어요.' : r > 5.4 ? '두 달 전 오른 금리 탓에 주민들이 돈을 아껴요.' : s.shops.some(k => !k.open) ? '문 닫은 가게가 있어 거리가 썰렁해졌어요.' : s.nation === 'cold' ? '나라 전체가 불황이라 마을 밖 손님이 줄었어요.' : old ? '새 투자가 없어 거리가 낡아 손님이 줄었어요.' : '일손이 늘었거나 손님이 줄어 줄이 짧아졌어요.';
       }
       s.demandJobs = employed(s); if (s.houseBoost) s.houseBoost--;
       visit(s, 1);
@@ -621,7 +724,7 @@
         }
       }
       const rival = active(s, 'rival') ? 2 : 0, dry = active(s, 'squeeze');
-      const was = s.angry || 0, need = `민심 ${mood(s)}/${s.residents.length}명`; s.angry = sour(s) ? was + 1 : 0; // 첫 달은 경고만, 다음 달부터 빠진다
+      const was = s.angry || 0, need = `민심 ${mood(s)}/${s.residents.length}명, ${gripes(s).map(([t, n]) => `${t} ${n}명`).join(', ')}`; s.angry = sour(s) ? was + 1 : 0; // 첫 달은 경고만, 다음 달부터 빠진다
       const lost = s.angry > 1; // 믿음을 잃으면 예금금리를 올려도 돈이 남지 않는다
       const flow = depFlow(s, rival, dry, lost);
       s.deposits += flow; s.vault += flow; s.flow = flow; tally(s, 'dep', flow); if (lost) tally(s, 'angry', -flow);
@@ -632,8 +735,8 @@
       if (s.rank >= 3) bubble(s);
       if (!s.depUnlocked && s.vault < 5000) unlockDeposit(s);
       if (s.vault < 3000) { news(s, '금고가 거의 비었어요!', 'crisis'); term(s, 'liquidity'); }
-      if (Math.abs(s.rateHist[s.rateHist.length - 1] - avgLoan(s)) > 0.2) term(s, 'lag');
-      s.rateHist.push(avgLoan(s)); if (s.rateHist.length > 4) s.rateHist.shift();
+      if (Math.abs(s.rateHist[s.rateHist.length - 1] - crowdRate(s)) > 0.2) term(s, 'lag');
+      s.rateHist.push(crowdRate(s)); if (s.rateHist.length > 4) s.rateHist.shift();
     },
   ];
   function bubble(s) {
@@ -647,7 +750,7 @@
       x.loans.splice(x.loans.indexOf(l), 1); s.vault += l.p * l.rec; tally(s, 'loss', l.p * (1 - l.rec));
       s.cards = s.cards.filter(c => !(c.kind === 'maturity' && c.shop === x.id && c.due === l.due));
       news(s, `권리금이 꺼져 ${x.name}의 투기 대출이 부실해졌어요. ${money(l.p)} 중 ${money(l.p * l.rec)}만 돌려받았어요.`, 'close');
-      term(s, 'default'); fire(s, x, '권리금 투자로 큰 손해를 봐서'); x.slots = Math.min(x.slots, x.staff);
+      term(s, 'default'); fire(s, x, '권리금 투자로 큰 손해를 봐서', true); x.slots = Math.min(x.slots, x.staff);
     }
   }
   function unlockDeposit(s) {
@@ -657,12 +760,13 @@
   }
   function maturityCard(s, l, x) {
     addCard(s, { id: `due-${x ? x.id : l.who}-${l.due}`, kind: 'maturity', alt: 'part', shop: x && x.id, who: x ? undefined : l.who,
-      due: l.due, amount: l.p, spec: l.kind === 'spec', add: l.add, clues: l.kind === 'spec' ? ['premium', 'cash'] : ['customers', 'cash'], say: '갚기로 한 날이 됐네요. 1년만 더 쓰게 해주시겠어요?', use: '만기 연장' });
+      due: l.due, amount: l.p, spec: l.kind === 'spec', add: l.add, fixed: l.fix !== null, clues: l.kind === 'spec' ? ['premium', 'cash'] : ['customers', 'cash'], say: '갚기로 한 날이 됐네요. 1년만 더 쓰게 해주시겠어요?', use: '만기 연장' });
   }
 
   function step(s) { // 한 주
     if (s.ended || s.dead) return s;
-    const log = s.log; if (log) { log.rate.push(s.loanRate); log.dep.push(s.depRate); }
+    const log = s.log; if (log) { log.rate.push(s.loanRate); log.dep.push(s.depRate); if (log.base) log.base.push(s.baseRate); }
+    if (tied(s) && s.week === 0) s.rateWeeks = s.rateWeeks.map(() => s.loanRate); // 가산금리는 달마다 한 번 정하므로 그달 이자에 바로 반영한다
     s.log = null; week(s); s.log = log; // 저절로 일어난 일은 적지 않는다
     if (log && log.seen) for (const c of s.cards) if (!log.seen.includes(c.id)) log.seen.push(c.id);
     return s;
@@ -674,7 +778,7 @@
     if (s.vault <= 0) { s.over = -s.vault; s.vault = 0; s.dead = true; news(s, '금고 돈이 바닥나 은행이 문을 닫았어요.', 'crisis'); record(s); return s; }
     if (++s.week === 4) {
       record(s); s.week = 0;
-      if (s.month === 12) { for (const c of s.cards.slice()) if (c.kind === 'maturity') answer(s, c.id, 'full'); s.cards = []; s.ended = true; } else { s.month++; s.monthRate = s.loanRate; for (const c of s.cards) c.clueText = clues(s, c); } // 결정하는 순간의 단서가 사실이 되게 다시 본다
+      if (s.month === 12) { for (const c of s.cards.slice()) if (c.kind === 'maturity') answer(s, c.id, asIs(s, c)); s.cards = []; s.ended = true; } else { s.month++; s.monthRate = s.loanRate; for (const c of s.cards) c.clueText = clues(s, c); } // 결정하는 순간의 단서가 사실이 되게 다시 본다
     }
     return s;
   }
@@ -682,13 +786,14 @@
     do step(s); while (s.week && !s.ended && !s.dead);
     return s;
   }
+  const asIs = (s, c) => tied(s) && !c.spec && c.fixed ? 'alt' : 'full'; // 답이 없으면 지금 방식 그대로 연장
   function expire(s, c) {
-    if (c.kind === 'maturity') { answer(s, c.id, 'full'); return; } // 답이 없으면 자동 연장
+    if (c.kind === 'maturity') { answer(s, c.id, asIs(s, c)); return; } // 답이 없으면 자동 연장
     news(s, `${josa(c.shop ? shopOf(s, c.shop).name + ' 주인' : c.who, '이', '가')} 기다리다 돌아갔어요. (${c.use})`);
     answer(s, c.id, 'no', true);
   }
   function metrics(s) {
-    return { month: s.month, jobs: employed(s), goal: jobsGoal(s), price: bakery(s).price, bread: breadPrice(s), breadOpen: bakery(s).open,
+    return { month: s.month, baseRate: s.baseRate, shaken: (s.shaken || []).length, jobs: employed(s), goal: jobsGoal(s), price: bakery(s).price, bread: breadPrice(s), breadOpen: bakery(s).open,
       vault: s.vault, equity: equity(s), deposits: s.deposits, loans: loansTotal(s), loanRate: s.loanRate, depRate: s.depRate, premium: s.premium,
       shadows: s.shops.filter(x => x.shadow).length, shops: s.shops.map(x => ({ name: x.name, open: x.open, staff: x.staff })) };
   }
@@ -698,12 +803,13 @@
   const EPS = 1e-6;
   function meets(s, pledge, h) {
     if (pledge === 'jobs') return h.jobs >= jobsGoal(s) - EPS;
+    if (pledge === 'steady') return !h.shaken; // 한 번이라도 흔들리면 그해에는 되돌릴 수 없다
     if (pledge === 'price') return h.breadOpen !== false && Math.abs(h.price / s.base.price - 1) <= T.priceBand + EPS;
     return h.equity >= s.base.equity * (1 + bankGoal(s) * (h.month === undefined ? 1 : (h.month - 1) / 12)) - EPS; // 한 해 중간에는 지금까지의 몫만큼 늘었는지 본다
   }
   function judge(s) {
     const last = s.history.slice(-3), avg = k => last.reduce((a, h) => a + h[k], 0) / last.length;
-    const m = { jobs: avg('jobs'), price: avg('price'), equity: avg('equity'), breadOpen: bakery(s).open };
+    const m = { jobs: avg('jobs'), price: avg('price'), equity: avg('equity'), shaken: (s.shaken || []).length, breadOpen: bakery(s).open };
     const result = s.pledges.map(p => ({ id: p, ok: !s.dead && meets(s, p, m) }));
     const kept = result.filter(r => r.ok).length, d = DIFF[s.difficulty];
     const worked = s.lent >= T.minLoans, stars = s.dead || !worked ? 0 : kept === d.pledges ? d.stars : (s.difficulty === 'hard' && kept === 2 ? 1 : 0);
@@ -740,7 +846,7 @@
   }
   const clone = s => JSON.parse(JSON.stringify(s));
 
-  const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, tooEasy, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
+  const api = { gripe, gripes, rateRisk, adopt, NATION, tied, pledgeList, spreadOf, nation, omen, bite, burden, shaky, floating, crowdRate, T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, tooEasy, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
     policyBlock, busiest, tamed, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, bankGoal, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
     breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall, loanRange, setLoan, strained };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;

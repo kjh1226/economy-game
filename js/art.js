@@ -60,6 +60,10 @@
     if (id === 'tools') return `<path d="M34 112l14 -16" stroke="#8a5a34" stroke-width="4"/>${rect(42, 90, 16, 7, '#59636e', 'transform="rotate(40 50 94)"')}<circle cx="82" cy="104" r="8" fill="none" stroke="#59636e" stroke-width="5"/>${rect(102, 98, 16, 14, '#c98a2b')}`;
     return ['#c8527a', '#3b7ea1', '#e0a030'].map((c, i) => `<path d="M${32 + i * 32} 94l6 -4h10l6 4 -4 6 -2 -2v14h-10v-14l-2 2z" fill="${c}"/>`).join('');
   }
+  // 24x24 표시: 고정은 자물쇠, 변동은 화살표
+  const glyph = (id, red) => id === 'lock' ? `<path d="M7 11V7.500a5 5 0 0 1 10 0V11" fill="none" stroke="#2f5d8a" stroke-width="3"/>${rect(4, 10.500, 16, 11, '#2f5d8a', 'rx="2.500"')}<circle cx="12" cy="16" r="2" fill="#fff"/>`
+    : `<path d="M12 2.500l8 9h-5v10H9v-10H4z" fill="${id === 'down' ? '#226b3c' : red === false ? '#a5670e' : '#a32a2a'}" ${id === 'down' ? 'transform="rotate(180 12 12)"' : ''}/>`;
+  const mark = id => `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph(id)}</svg>`;
   const shop = (s, x, i) => `<g transform="translate(${36 + i * 226} 356)">${front(s, x)}</g>`;
   function front(s, x) { // 폭 200, 바닥이 y=0이 되도록 위로 쌓는다
     const c = SHOP[x.id], floors = s.rank, H = 160, up = (floors - 1) * 62, open = x.open;
@@ -90,6 +94,9 @@
       g += why('price', `${x.name} 가격 ${won}원, 이유 보기`, rect(140, -76, 58, 26, '#fffdf4', 'stroke="#2b2118" stroke-width="2" rx="3"') + text(169, -58, won, won.length > 5 ? 14 : 16, trend, 'font-weight="700"'));
       if (x.ratio < 0.8) g += rect(20, -46, 40, 15, '#fffdf4', 'stroke="#235a9c" rx="2"') + text(40, -35, '한산', 11, '#235a9c');
     }
+    const D = s.rank >= 2 && open ? x.loans.filter(l => l.p > 0) : []; // 2직급부터: 간판 옆에 고정(자물쇠)과 변동(화살표)
+    if (D.length) { const float = S.floating(x), red = s.difficulty !== 'hard' && (x.profit < 0 || S.shaky(s, 1).includes(x));
+      g += why('rate', `${x.name} 빚은 주로 ${float ? '변동' : '고정'}금리${red ? ', 금리가 오르면 위험' : ''}, 이유 보기`, `<g transform="translate(172 ${-H + 4})">${rect(0, 0, 32, 32, red ? '#ffd9d2' : '#fffdf4', `stroke="${red ? '#a32a2a' : '#2b2118'}" stroke-width="2.5" rx="8"`)}<g transform="translate(4 4)">${glyph(float ? 'up' : 'lock', red)}</g></g>`); }
     if (x.shadow) g += why('flag', `${x.name} 사채 사용 중, 이유 보기`, [[8, -150, -8], [150, -46, 9], [64, -30, 5]].map(([a, b, r]) => `<g transform="translate(${a} ${b}) rotate(${r})">${rect(0, 0, 44, 26, '#d22f27')}${text(22, 12, '급전', 11, '#fff', 'font-weight="800"')}${text(22, 22, '당일 대출', 8, '#ffe27a')}</g>`).join(''));
     if (s.rank >= 3 && s.premium > 1.08 && open) g += `<g transform="translate(26 ${-H - up + 52})">${rect(0, 0, 148, 24, '#ffd45e', 'stroke="#a8662f" stroke-width="2"')}${text(74, 17, `권리금 +${Math.round((s.premium - 1) * 100)}%`, 14, '#8c3526', 'font-weight="800"')}</g>`;
     if (open) { // 가게 앞 줄
@@ -208,5 +215,5 @@
     ltv: '<path d="M6 34V18l9 -8 9 8v16z" fill="#b1c1cc" stroke="#3e566f"/><circle cx="27" cy="25" r="9" fill="none" stroke="#c9422e" stroke-width="3"/><path d="M21 31l12 -12" stroke="#c9422e" stroke-width="3"/>',
   };
   const icon = id => `<svg viewBox="0 0 40 40" aria-hidden="true">${ICON[id]}</svg>`;
-  root.Art = { street, title, titleView, portrait, safe, dial, icon, signs };
+  root.Art = { mark, street, title, titleView, portrait, safe, dial, icon, signs };
 })(window);
