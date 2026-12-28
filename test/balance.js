@@ -30,10 +30,11 @@ function usePolicy(s) {
   if (s.shops.some(x => x.open && x.cash < 120 && x.profit < 0)) go('guarantee');
   if (s.shops[0].price / s.base.price < 0.96) go('voucher');
   go('refi');
+  if (s.month >= 5 && S.busiest(s) && S.busiest(s).id === 'bakery' && S.busiest(s).ratio > 1.12) go('gear'); // 일찍 쓰면 금리를 못 올려 이자 수입이 준다
   if (s.turn && s.turn.id === 'hike' && s.month >= 3) go('convert');
   if (s.premium > 1.12) go('ltv');
 }
-const pick = s => ['special', 'refi', s.turn0 === 'hike' ? 'convert' : s.rank === 3 ? 'ltv' : 'voucher'];
+const pick = s => ['special', 'refi', s.turn0 === 'hike' ? 'convert' : s.rank === 3 ? 'ltv' : 'gear'];
 const bots = {
   '아무것도 안 함': {},
   '모두 거절': { card: () => 'no' },

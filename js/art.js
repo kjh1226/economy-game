@@ -203,6 +203,7 @@
     guarantee: '<path d="M20 4l13 5v10q0 11 -13 17q-13 -6 -13 -17V9z" fill="#3b7ea1" stroke="#1f4c66"/><path d="M13 19l5 6 10 -11" stroke="#fff" stroke-width="3" fill="none"/>',
     bond: '<path d="M8 5h24v30H8z" fill="#fff8e2" stroke="#8a5a34"/><path d="M12 12h16M12 18h16" stroke="#8a5a34" stroke-width="2"/><circle cx="25" cy="27" r="5" fill="#c9422e"/>',
     voucher: '<path d="M3 12h34v5a3 3 0 0 0 0 6v5H3v-5a3 3 0 0 0 0 -6z" fill="#ef9ab4" stroke="#8c3550"/><path d="M26 12v16" stroke="#8c3550" stroke-dasharray="3 2"/>',
+    gear: '<path d="M20 8v24M8 20h24M11.5 11.5l17 17M28.5 11.5l-17 17" stroke="#5b6b78" stroke-width="6" stroke-linecap="round"/><circle cx="20" cy="20" r="9" fill="#9fb2c0" stroke="#3e566f" stroke-width="2"/><circle cx="20" cy="20" r="3.5" fill="#fffdf6" stroke="#3e566f"/>',
     convert: '<rect x="8" y="17" width="24" height="18" rx="3" fill="#e0a030" stroke="#6b4423"/><path d="M13 17v-5a7 7 0 0 1 14 0v5" stroke="#6b4423" stroke-width="3" fill="none"/><circle cx="20" cy="26" r="3" fill="#6b4423"/>',
     ltv: '<path d="M6 34V18l9 -8 9 8v16z" fill="#b1c1cc" stroke="#3e566f"/><circle cx="27" cy="25" r="9" fill="none" stroke="#c9422e" stroke-width="3"/><path d="M21 31l12 -12" stroke="#c9422e" stroke-width="3"/>',
   };

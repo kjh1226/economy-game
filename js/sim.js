@@ -34,12 +34,14 @@
     bankGoal: 0.04,     // 3직급의 '튼튼한 은행': 재산이 연초보다 이만큼 늘어야 한다
     hikeCool: 0.035,    // 기준금리 인상기에 권리금이 매달 빠지는 정도: 여덟 달이면 투기 대출이 부실해진다
     shadowLeak: 0.1,    // 사채를 쓰는 가게 하나마다 예금 목표가 이만큼 줄어든다
+    gearCost: 100, gearPower: 0.6, gearNeed: 1.04, // 설비 지원금: 은행이 내는 돈, 기계가 하는 일, 이만큼은 붐벼야 쓸 수 있다
+    quietPeak: 1.15, quietEnd: 1.1, // 권리금이 이만큼 올랐다가 연말에 이 아래로 내려오면 거품을 잡은 해
     minLoans: 3,        // 은행의 본업: 1년에 새 대출이 이보다 적으면 별이 없다
   };
   const RANKS = [null,
     { name: '초임 지점장', unlock: '대출, 예금, 만기를 다룹니다.' },
     { name: '번화가 은행장', unlock: '중앙은행이 분기마다 기준금리를 통보합니다. 거절당한 가게는 사채를 쓸 수 있습니다.' },
-    { name: '총괄 은행장', unlock: '점포 권리금이 오르내립니다. 낮은 금리가 이어지면 거품이 끼고, 투기 손님이 큰 수수료를 내겠다며 찾아옵니다. 본점은 은행 재산을 지키는 데서 그치지 않고 늘리기를 바랍니다.' },
+    { name: '총괄 은행장', unlock: '점포 권리금이 오르내립니다. 낮은 금리가 이어지면 거품이 끼고, 투기 손님이 큰 수수료를 내겠다며 찾아옵니다. 본점은 은행 재산을 지키는 데서 그치지 않고 늘리기를 바랍니다. 부푼 거품을 연말까지 미리 식히면 다음 해 위기가 한 해 미뤄집니다.' },
   ];
   // view: 앞일을 얼마나 알려주는가. bar(예상 막대와 자세한 힌트) | trend(방향만) | signs(거리의 단서만)
   const DIFF = {
@@ -80,6 +82,7 @@
     guarantee: { rank: 1, name: '신용보증', good: '6개월 동안 가게가 망해도 빌려준 돈의 95%를 돌려받습니다. 투기 대출은 빠집니다.', cost: '보증료 50만 원을 냅니다.', months: 6 },
     bond: { rank: 1, name: '긴급 은행채', good: '금고에 바로 4,000만 원이 들어옵니다.', cost: '연 6% 이자를 내고, 여섯 달 뒤부터 매달 500만 원씩 갚습니다.' },
     voucher: { rank: 1, name: '지역상품권', good: '3개월 동안 거리에 손님이 늘어납니다.', cost: '발행비 50만 원이 들고, 값이 오르기 쉽습니다.', months: 3 },
+    gear: { rank: 1, name: '설비 지원금', good: '가장 붐비는 가게에 기계를 들여 줄을 줄입니다. 값이 오르는 속도가 느려집니다.', cost: `은행 돈 ${T.gearCost}만 원이 나갑니다. 기계가 일손을 대신해 그 가게가 사람을 덜 뽑을 수 있습니다.` },
     convert: { rank: 2, name: '안심전환', good: '변동금리 대출을 모두 지금보다 1%p 높은 고정금리로 바꿉니다. 앞으로 금리가 더 올라도 가게가 안전합니다.', cost: '당장은 가게 부담이 늘고, 금리가 올라도 이자 수입이 늘지 않습니다.' },
     ltv: { rank: 3, name: '투기지역 LTV 규제', good: '6개월 동안 권리금 거품이 식고, 투기 대출은 절반까지만 나갑니다.', cost: '거래가 줄어 손님이 조금 줍니다.', months: 6 },
   };
@@ -196,6 +199,7 @@
 
   // 올해의 경기 전망: 압력이 쌓였으면 전환기, 아니면 평상시
   function outlook(s) {
+    if (s.quiet) return { turn: null, quiet: true, text: '작년에 거품이 터지기 전에 식힌 덕분에 올해는 조용합니다. 다만 쌓인 압력은 사라지지 않고 내년으로 미뤄졌습니다.', why: s.heatWhy };
     if (s.heat < T.turnAt) return { turn: null, text: '큰 위기의 조짐은 없습니다. 마을을 키우기 좋은 해입니다. 다만 지금의 결정이 다음 해의 압력으로 쌓입니다.', why: s.heatWhy };
     const id = s.rank >= 3 && s.premium > 1.1 ? 'correction' : s.rank >= 2 ? 'hike' : 'squeeze';
     return { turn: id, text: TURNS[id].outlook + (id === 'hike' && s.rank >= 3 ? ' 권리금도 꺾이기 쉬우니 투기 대출을 조심하세요.' : ''), why: s.heatWhy };
@@ -397,12 +401,15 @@
 
   // ---- 정책 ----------------------------------------------------------------
   const weakShops = s => s.shops.filter(x => x.open && (x.shadow || ((x.profit < 0 || x.cash < 130) && x.loans.some(l => rateOf(s, l) > T.refiRate))));
+  const busiest = s => s.shops.filter(x => x.open).reduce((a, x) => !a || x.ratio > a.ratio ? x : a, null); // 일손에 비해 손님이 가장 많은 가게
   function policyBlock(s, id) { // 지금 쓸 수 없으면 이유를 돌려준다
     if (s.dead || s.ended) return '올해가 끝났어요.';
     if (s.used.includes(id)) return '올해는 이미 썼어요.';
     if (id === 'refi' && !weakShops(s).length) return '지금은 도울 만큼 어려운 가게가 없어요.';
     if (id === 'refi' && weakShops(s).reduce((a, x) => a + x.shadow, 0) >= s.vault) return '금고 돈이 모자라요.';
     if (id === 'convert' && !varTotal(s)) return '변동금리 대출이 없어요.';
+    if (id === 'gear' && !(busiest(s) && busiest(s).ratio > T.gearNeed)) return '지금은 줄을 선 가게가 없어요.';
+    if (id === 'gear' && s.vault <= T.gearCost) return '금고 돈이 모자라요.';
     if ((id === 'voucher' || id === 'guarantee') && s.vault <= 50) return '금고 돈이 모자라요.';
     return null;
   }
@@ -419,6 +426,11 @@
     }
     if (id === 'bond') { s.vault += 4000; s.bond += 4000; s.bondFrom = abs(s) + 6; tally(s, 'bondIn', 4000); }
     if (id === 'voucher' || id === 'guarantee') { s.vault -= 50; tally(s, 'policy', 50); }
+    if (id === 'gear') {
+      const x = busiest(s), cap = capOf(x);
+      x.extra += T.gearPower; x.ratio *= cap / capOf(x); s.vault -= T.gearCost; tally(s, 'policy', T.gearCost); // 줄은 바로 줄고, 값은 다음 달부터 천천히 따라온다
+      x.why.queue = '은행이 지원한 기계 덕분에 줄이 짧아졌어요.'; news(s, `${x.name}에 기계를 들였어요. 줄이 짧아져 값이 덜 오르지만, 사람을 덜 뽑을 수 있어요.`, 'good');
+    }
     if (id === 'ltv') term(s, 'ltv');
     if (id === 'special') s.depBase += 800;
     if (id === 'convert') { const r = avgLoan(s); for (const l of allLoans(s)) if (l.fix === null) l.fix = r + 1; term(s, 'fixed'); }
@@ -708,10 +720,13 @@
     if (s.premium > 1.15) w.push('점포 권리금이 15% 넘게 올랐습니다.');
     return w;
   }
+  // 3직급에서 부푼 거품을 터지기 전에 식혔는가. 조용한 해는 두 해 연속으로 오지 않는다
+  const tamed = s => s.rank >= 3 && !s.quiet && !(s.turn && s.turn.id === 'correction') && Math.max(1, ...s.history.map(h => h.premium || 1)) > T.quietPeak && s.premium < T.quietEnd;
   function finishYear(s) { // 별을 더하고 다음 해로
-    const j = judge(s), w = pressures(s);
+    const j = judge(s), w = pressures(s), calm = tamed(s);
     if (s.turn) { s.heat = 0; s.heatWhy = ['전환기가 지나가 압력이 풀렸습니다.']; }
     else { s.heat += 1 + w.length; s.heatWhy = w.length ? w : ['겉으로는 조용했지만, 좋은 시절이 길어지면 모두 조금씩 무리하게 됩니다.']; }
+    s.quiet = calm && s.heat >= T.turnAt; // 올 위기가 있을 때만 한 해 미룬다
     s.stars = j.total; s.lastPledges = s.pledges.slice(); s.year++; s.rankYear++; s.month = 1; s.week = 0; s.turn = null;
     if (j.promoted && s.rank < 3) {
       s.rank++; s.rankYear = 1; s.stars = 0;
@@ -724,7 +739,7 @@
   const clone = s => JSON.parse(JSON.stringify(s));
 
   const api = { T, RANKS, DIFF, PLEDGES, EVENTS, TURNS, POLICIES, TERMS, CARDS, newTown, outlook, policyList, startYear, checkPledgeChoice, step, closeMonth, happy, mood, sour, signs, answer, offers,
-    policyBlock, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, bankGoal, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
+    policyBlock, busiest, tamed, activate, judge, finishYear, pressures, metrics, clone, money, pct, josa, equity, bankGoal, loansTotal, varTotal, monthlyIn, monthlyOut, avgLoan, employed, jobsGoal,
     breadPrice, capOf, debt, shopOf, active, heard, fx, abs, meets, healthy, stall, loanRange, setLoan, strained };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);

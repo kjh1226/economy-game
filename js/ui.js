@@ -98,7 +98,7 @@
       box.replaceChildren(
         h('header', {}, h('h1', { tabindex: '-1' }, `${s.year}년 차 준비`), h('p', {}, `${S.RANKS[s.rank].name} · 신뢰 별 ${starText(s.stars)} · 별 3개를 모으면 ${s.rank < 3 ? '승진' : '완주'}합니다.`), noSave && h('p', { class: 'bad' }, '이 브라우저에서는 저장이 막혀 있습니다. 탭을 닫으면 진행이 사라집니다.'),
           s.rankYear === 1 && s.rank > 1 && h('p', { class: 'unlock' }, S.RANKS[s.rank].unlock)),
-        h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : '평상시'}`), h('p', {}, o.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
+        h('section', { class: 'memo' + (o.turn ? ' storm' : '') }, h('h2', {}, `올해 경기 전망: ${o.turn ? S.TURNS[o.turn].name : o.quiet ? '조용한 해' : '평상시'}`), h('p', {}, o.text), s.year > 1 && o.why.length ? h('p', { class: 'why' }, h('b', {}, '작년에 쌓인 것: '), o.why.join(' ')) : null),
         h('fieldset', {}, h('legend', {}, '난이도'), Object.entries(S.DIFF).map(([id, d]) => h('label', { class: 'pick' },
           h('input', { type: 'radio', name: 'diff', id: 'd-' + id, checked: id === diff, onchange: () => { diff = id; picked = []; draw('d-' + id); } }),
           h('span', {}, h('b', {}, `${d.name} · 성공하면 별 ${d.stars}개`), h('br'), h('span', { class: 'dim' }, `공약 ${d.pledges}개, ${eventText[id]}`))))),
@@ -316,7 +316,22 @@
   }
 
   // ---- 한 해의 결과 ----------------------------------------------------------
-  function finish() {
+  function cheer(j) { // 승진 축하: 별이 차오르고, 이름표가 바뀌고, 거리가 자란다. 버튼이나 Esc로 닫으면 신문이 나온다
+    const after = S.clone(s); S.finishYear(after);
+    const now = S.RANKS[s.rank].name, up = j.cleared ? null : S.RANKS[after.rank].name, gold = ['#ffd45e', '#e8543a', '#3b8fc4', '#5fae6e', '#c86bb0', '#fff3cf'];
+    const paper = Array.from({ length: j.cleared ? 110 : 70 }, (_, i) => { const r = Math.random; // 색종이
+      return h('i', { style: `left:${(r() * 100).toFixed(1)}%;background:${gold[i % gold.length]};animation-delay:${(0.5 + r() * 1.8).toFixed(2)}s;animation-duration:${(2.6 + r() * 2).toFixed(2)}s;--turn:${Math.round(360 + r() * 900)}deg;--sway:${Math.round(r() * 160 - 80)}px` }); });
+    const town = h('div', { class: 'cheertown' }, svg('was', Art.street(s)), up && svg('will', Art.street(after))); town.inert = true; town.setAttribute('aria-hidden', 'true');
+    const box = h('dialog', { class: 'cheer' + (j.cleared ? ' final' : ''), 'aria-labelledby': 'cheer-title' }, h('div', { class: 'cheercard' },
+      h('div', { class: 'cheerstars', 'aria-hidden': 'true' }, Array.from({ length: S.T.starsToPromote }, (_, i) => h('b', { style: `animation-delay:${0.15 + i * 0.22}s` }, '★'))),
+      h('h2', { id: 'cheer-title' }, up ? '승진을 축하합니다!' : '완주를 축하합니다!'), town,
+      h('div', { class: 'plate' }, svg('portrait', Art.portrait('banker')), h('div', {}, up && h('s', {}, now), h('strong', {}, up || now))),
+      h('p', {}, up ? '주민이 2명 늘고, 거리의 건물이 한 층 높아집니다.' : `${s.year}년 만에 작은 마을을 큰 도시로 키웠습니다.`),
+      h('button', { class: 'main big', onclick: () => box.close() }, '신문 보기')), h('div', { class: 'confetti', 'aria-hidden': 'true' }, paper));
+    box.onclose = () => { box.remove(); app.querySelector('h1').focus({ preventScroll: true }); };
+    document.body.append(box); box.showModal();
+  }
+  function finish(fresh) { // fresh: 방금 한 해가 끝났는가. 저장된 결과를 다시 볼 때는 축하를 되풀이하지 않는다
     view = 'result'; learn(); save();
     const j = S.judge(s), n = window.paper(s), last = s.history[s.history.length - 1], old = ghost && ghost.history.find(x => x.month === last.month);
     const mean = { jobs: `평균 ${j.mean.jobs.toFixed(1)}명`, price: `평균 ${(j.mean.price / s.base.price * 100 - 100).toFixed(1)}% 변화`, bank: `평균 ${signed(j.mean.equity - s.base.equity)}${goalText()}` };
@@ -336,6 +351,7 @@
       h('div', { class: 'row' }, j.cleared ? h('button', { class: 'main big', onclick: () => { forget(); title(); } }, '새 마을에서 한 판 더') : j.stars ? h('button', { class: 'main big', onclick: next }, j.promoted ? '새 자리로' : '다음 해로') : null,
         !j.promoted && h('button', { class: j.stars ? null : 'main big', onclick: retry }, '이 해를 처음부터 다시'), h('button', { onclick: openDex }, dexCount()))));
     app.querySelector('h1').focus({ preventScroll: true });
+    if (fresh && j.promoted) cheer(j);
   }
 
   // ---- 이번 달 마감 --------------------------------------------------------
@@ -363,7 +379,7 @@
     const { month, was, timer } = closing; clearTimeout(timer);
     while (s.month === month && !s.dead && !s.ended) S.step(s);
     closing = null; learn();
-    if (s.dead || s.ended) { finish(); return; }
+    if (s.dead || s.ended) { finish(true); return; }
     snaps[s.month] = S.clone(s); msg = recap(month, was, S.metrics(s)); draw(); save();
   }
   function recap(month, a, b) { // 지난달과 달라진 것만 한 줄로
